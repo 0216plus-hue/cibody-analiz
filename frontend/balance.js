@@ -1198,7 +1198,7 @@ window.addEventListener('cibody:languageChanged', function() {
 // PDF export override
 window.downloadBalancePdf = async function() {
     const _trans = (window.translateText || (s => s));
-    if (!currentPatientId) return showToast(_trans("Lütfen bir hasta seçin."));
+    if (!window.hasReportPatient()) return showToast(_trans("Lütfen bir hasta seçin."));
     const element = document.getElementById('balanceResultsSection');
     if (!element || element.classList.contains('hidden')) {
         return showToast(_trans("Lütfen önce bir denge testi gerçekleştirin."));
@@ -1222,7 +1222,7 @@ window.downloadBalancePdf = async function() {
         ar: 'clinical_balance_report'
     };
     const prefix = filenamePrefixes[lang] || 'klinik_denge_raporu';
-    const pdfFilename = `${prefix}_${currentPatientId || 'hasta'}.pdf`;
+    const pdfFilename = `${prefix}_${window.reportFileSuffix()}.pdf`;
     const transSubtitle = _trans("Klinik Denge ve Postürografi Raporu");
     
     // A4 Dikey genişliğine (700px) tam sığması için PDF modunu aktif et

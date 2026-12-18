@@ -2869,7 +2869,7 @@
         }
 
         function downloadStaticFootPdf() {
-            if (!currentPatientId) {
+            if (!window.hasReportPatient()) {
                 alert(window.translateText ? window.translateText("Lütfen bir hasta seçin.") : "Lütfen bir hasta seçin.");
                 return;
             }
@@ -2989,7 +2989,7 @@
                 pt: 'analise_estatica_pe'
             };
             const prefix = filenamePrefixes[lang] || 'statik_ayak_analiz';
-            const pdfFilename = `${prefix}_${currentPatientId}.pdf`;
+            const pdfFilename = `${prefix}_${window.reportFileSuffix()}.pdf`;
 
             const opt = {
                 margin:       [0.65, 0.35, 0.45, 0.35],
@@ -3612,7 +3612,7 @@
     <script src="https://cdn.jsdelivr.net/npm/dompurify@3.5.0/dist/purify.min.js" integrity="sha384-DOUwTXbuiiQxlONuue5N42674XXDfjIJ/LTPtJMZ2ZV1Ir4NRQ3OnM/yM505YQAc" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
     <script src="auth.js?v=19.6"></script>
     <script src="safe.js?v=1.0"></script>
-    <script src="app.js?v=27.0"></script>
+    <script src="app.js?v=27.2"></script>
 
     
     <!-- ─── Profil Düzenleme Modal ─── -->
@@ -4491,10 +4491,10 @@
     <script src="foot_simulation.js?v=8.0"></script>
 
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.6.2/dist/chart.umd.min.js" integrity="sha384-wFIO1nJgUOP2XDesMi2Xqyej8+jLnzOfBrJbdvz7Pp+UI88xOiL08fKFupi2KqR0" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
-<script src="gait.js?v=20.4"></script>
+<script src="gait.js?v=20.5"></script>
 <script src="gait_analysis.js?v=20.3"></script>
-<script src="gait_player.js?v=20.5"></script>
-    <script src="balance.js?v=22.9"></script>
+<script src="gait_player.js?v=20.7"></script>
+    <script src="balance.js?v=23.0"></script>
     <script src="comparison.js?v=1.2"></script>
 </body>
 </html>

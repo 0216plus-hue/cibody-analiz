@@ -2565,6 +2565,12 @@ def get_all_orders_admin(db: Session = Depends(get_db), current_user: models.Use
         res.append({
             "id": o.id,
             "patient_name": o.patient.name if o.patient else "-",
+            # Sipariş önizlemesindeki hasta bilgi kartı ve PDF başlığı için
+            "patient_age": o.patient.age if o.patient else None,
+            "patient_height": o.patient.height if o.patient else None,
+            "patient_weight": o.patient.weight if o.patient else None,
+            "patient_shoe_size": o.patient.shoe_size if o.patient else None,
+            "patient_gender": o.patient.gender if o.patient else None,
             "therapist_name": o.therapist.name if o.therapist else "-",
             "status": o.status,
             "created_at": o.created_at.isoformat(),

@@ -17,6 +17,103 @@
     let currentTimelineIdx = 0;
 
     const TIME_PER_FRAME_MS = 28; // ~35 Hz donanım hızı
+    const OUT_SIZE = 350;
+    let rafId = null;
+    let playPos = 0;      // Kesirli kare konumu (kareler arası yumuşak geçiş için)
+    let lastTs = null;
+
+    // Her karede yeniden oluşturulmasın diye tekrar kullanılan ara tuvaller
+    const cropCanvas = document.createElement('canvas');
+    const upscaleCanvas = document.createElement('canvas');
+    upscaleCanvas.width = OUT_SIZE;
+    upscaleCanvas.height = OUT_SIZE;
+
+    /**
+     * Adımın asıl ayak bölgesini bulur: toplam basınç haritasındaki en güçlü bağlı alan.
+     * Platformdaki tek tük gürültü hücreleri ve (çift destek anında) diğer ayak oynatmada gösterilmez.
+     */
+    function buildFootMask(agg, stepMax) {
+        const mask = new Uint8Array(2304);
+        if (!agg) { mask.fill(1); return mask; }
+        const thr = Math.max(6, stepMax * 0.06);
+        const seen = new Uint8Array(2304);
+        let best = null, bestSum = 0;
+        for (let i = 0; i < 2304; i++) {
+            if (seen[i] || !(agg[i] > thr)) continue;
+            const cells = [], queue = [i];
+            seen[i] = 1;
+            let sum = 0;
+            while (queue.length) {
+                const k = queue.pop();
+                cells.push(k);
+                sum += agg[k];
+                const r = Math.floor(k / 48), c = k % 48;
+                const nb = [];
+                if (r > 0) nb.push(k - 48);
+                if (r < 47) nb.push(k + 48);
+                if (c > 0) nb.push(k - 1);
+                if (c < 47) nb.push(k + 1);
+                for (const n of nb) {
+                    if (!seen[n] && agg[n] > thr) { seen[n] = 1; queue.push(n); }
+                }
+            }
+            if (sum > bestSum) { bestSum = sum; best = cells; }
+        }
+        if (!best) { mask.fill(1); return mask; }
+        // Kenarlarda düşük basınçlı hücreler kesilmesin diye 1 hücre genişlet
+        best.forEach(k => {
+            const r = Math.floor(k / 48), c = k % 48;
+            for (let dr = -1; dr <= 1; dr++) {
+                for (let dc = -1; dc <= 1; dc++) {
+                    const rr = r + dr, cc = c + dc;
+                    if (rr >= 0 && rr < 48 && cc >= 0 && cc < 48) mask[rr * 48 + cc] = 1;
+                }
+            }
+        });
+        return mask;
+    }
+
+    /**
+     * Sensör gürültüsünden kaynaklı titremeyi gidermek için kareleri zamanda yumuşatır
+     * (önceki, şimdiki, sonraki kare: 0.25 / 0.5 / 0.25 — gecikme yaratmaz). Sadece görüntü içindir.
+     */
+    function smoothStepFrames(frames, mask) {
+        const n = frames.length;
+        return frames.map((_, f) => {
+            const a = frames[Math.max(0, f - 1)], b = frames[f], c = frames[Math.min(n - 1, f + 1)];
+            const out = new Float32Array(2304);
+            for (let i = 0; i < 2304; i++) {
+                if (mask[i]) out[i] = 0.25 * (a[i] || 0) + 0.5 * (b[i] || 0) + 0.25 * (c[i] || 0);
+            }
+            return out;
+        });
+    }
+
+    function copOf(frame) {
+        let fForce = 0, sumX = 0, sumY = 0;
+        for (let i = 0; i < 2304; i++) {
+            const v = frame[i];
+            if (v > 4) {
+                fForce += v;
+                sumX += (i % 48) * v;
+                sumY += Math.floor(i / 48) * v;
+            }
+        }
+        return fForce > 0 ? { x: sumX / fForce, y: sumY / fForce } : null;
+    }
+
+    /** COP yolunu 5 karelik hareketli ortalamayla yumuşatır (noktanın zıplamasını önler) */
+    function smoothCopPath(path) {
+        return path.map((p, f) => {
+            if (!p) return null;
+            let sx = 0, sy = 0, n = 0;
+            for (let k = f - 2; k <= f + 2; k++) {
+                const q = path[k];
+                if (q) { sx += q.x; sy += q.y; n++; }
+            }
+            return { x: sx / n, y: sy / n };
+        });
+    }
 
     function _t(s) {
         return (window.translateText ? window.translateText(s) : s);
@@ -84,51 +181,60 @@
         timelineFrames = [];
 
         let targetSteps = (stepIdx === -1) ? gaitSteps : [gaitSteps[stepIdx]];
-        
+        const prepared = [];
+
         targetSteps.forEach((step, sIdx) => {
             let frames = step.frames || [];
             let totalF = frames.length;
             if (totalF === 0) return;
 
-            // Bu adım için COP yolu hesapla
-            let copHistory = [];
-            let stepCopPath = [];
-            for (let f = 0; f < totalF; f++) {
-                let frame = frames[f];
-                let fForce = 0, sumX = 0, sumY = 0;
-                for (let i = 0; i < 2304; i++) {
-                    let v = frame[i];
-                    if (v > 4) {
-                        fForce += v;
-                        sumX += (i % 48) * v;
-                        sumY += Math.floor(i / 48) * v;
-                    }
-                }
-                if (fForce > 0) {
-                    stepCopPath.push({ x: sumX / fForce, y: sumY / fForce });
-                } else {
-                    stepCopPath.push(null);
-                }
-            }
-
-            // Bounding box (Adımın sınırları)
-            let minR = 48, maxR = 0, minC = 48, maxC = 0, stepMax = 0;
+            let stepMax = 0;
             if (step.aggregate) {
-                for (let i = 0; i < 2304; i++) {
-                    let v = step.aggregate[i];
-                    if (v > 4) {
-                        let r = Math.floor(i / 48);
-                        let c = i % 48;
-                        if (r < minR) minR = r;
-                        if (r > maxR) maxR = r;
-                        if (c < minC) minC = c;
-                        if (c > maxC) maxC = c;
-                        if (v > stepMax) stepMax = v;
-                    }
-                }
+                for (let i = 0; i < 2304; i++) if (step.aggregate[i] > stepMax) stepMax = step.aggregate[i];
             }
             if (stepMax === 0) stepMax = 100;
 
+            // Asıl ayak bölgesi + zamanda yumuşatılmış kareler (yalnızca görüntü için)
+            const mask = buildFootMask(step.aggregate, stepMax);
+            const dispFrames = smoothStepFrames(frames, mask);
+
+            // Bounding box: sadece ayak bölgesinden (gürültü hücreleri ayağı kaydırmaz)
+            let minR = 48, maxR = 0, minC = 48, maxC = 0;
+            for (let i = 0; i < 2304; i++) {
+                if (!mask[i]) continue;
+                let r = Math.floor(i / 48);
+                let c = i % 48;
+                if (r < minR) minR = r;
+                if (r > maxR) maxR = r;
+                if (c < minC) minC = c;
+                if (c > maxC) maxC = c;
+            }
+            if (maxR <= minR || maxC <= minC) {
+                minR = 0; maxR = 47; minC = 0; maxC = 47;
+            } else {
+                // Kenarda boş pay bırak: ayağın yumuşak sınırı kırpılıp düz çizgi gibi kesilmesin
+                const PAD = 2;
+                minR = Math.max(0, minR - PAD); maxR = Math.min(47, maxR + PAD);
+                minC = Math.max(0, minC - PAD); maxC = Math.min(47, maxC + PAD);
+            }
+
+            // Bu adım için COP yolu (yumuşatılmış karelerden, ardından hareketli ortalama)
+            const stepCopPath = smoothCopPath(dispFrames.map(copOf));
+
+            prepared.push({ step, sIdx, frames, dispFrames, totalF, stepMax, stepCopPath, bbox: { minR, maxR, minC, maxC } });
+        });
+
+        // Tüm adımlarda aynı büyütme oranı: adımlar arası geçişte ayak büyüyüp küçülmesin
+        let maxH = 20, maxW = 1;
+        prepared.forEach(p => {
+            maxH = Math.max(maxH, p.bbox.maxR - p.bbox.minR + 1);
+            maxW = Math.max(maxW, p.bbox.maxC - p.bbox.minC + 1);
+        });
+        const sharedScale = Math.min((OUT_SIZE * 0.86) / maxH, (OUT_SIZE * 0.76) / maxW);
+
+        prepared.forEach(p => {
+            const { step, sIdx, frames, dispFrames, totalF, stepMax, stepCopPath } = p;
+            const { minR, maxR, minC, maxC } = p.bbox;
             for (let f = 0; f < totalF; f++) {
                 let progress = f / Math.max(1, totalF - 1);
                 let phaseName = _t('Topuk Vuruşu');
@@ -141,7 +247,10 @@
                 }
 
                 timelineFrames.push({
-                    frameData: frames[f],
+                    frameData: frames[f],          // Ham kare: HUD metrikleri (kuvvet, alan, tepe) bundan
+                    dispFrame: dispFrames[f],      // Yumuşatılmış kare: görüntü bundan
+                    stepKey: sIdx,
+                    scale: sharedScale,
                     stepId: step.id || (stepIdx === -1 ? (sIdx + 1) : (stepIdx + 1)),
                     type: step.type,
                     stepMax: stepMax,
@@ -186,7 +295,7 @@
     /**
      * O anki zaman çizelgesi karesini render eder ve HUD'ı günceller
      */
-    function renderCurrentTimelineFrame() {
+    function renderCurrentTimelineFrame(frac) {
         if (!timelineFrames.length) return;
         if (currentTimelineIdx < 0) currentTimelineIdx = 0;
         if (currentTimelineIdx >= timelineFrames.length) currentTimelineIdx = timelineFrames.length - 1;
@@ -195,8 +304,25 @@
         let canvas = document.getElementById('gaitReplayCanvas');
         if (!canvas) return;
 
+        // Oynatırken iki kare arasını karıştırarak göster (aynı adım içindeyse): akıcı hareket
+        let drawItem = cur;
+        const nxt = timelineFrames[currentTimelineIdx + 1];
+        if (frac > 0 && nxt && nxt.stepKey === cur.stepKey) {
+            const blend = new Float32Array(2304);
+            const a = cur.dispFrame, b = nxt.dispFrame;
+            for (let i = 0; i < 2304; i++) blend[i] = a[i] + (b[i] - a[i]) * frac;
+            let copPoint = cur.copPoint;
+            if (cur.copPoint && nxt.copPoint) {
+                copPoint = {
+                    x: cur.copPoint.x + (nxt.copPoint.x - cur.copPoint.x) * frac,
+                    y: cur.copPoint.y + (nxt.copPoint.y - cur.copPoint.y) * frac
+                };
+            }
+            drawItem = Object.assign({}, cur, { dispFrame: blend, copPoint });
+        }
+
         // 1. Ayak Basınç Haritasını Bever Medikal Kalitesinde Çiz
-        drawReplayFoot(canvas, cur);
+        drawReplayFoot(canvas, drawItem);
 
         // 2. HUD ve Metrikleri Güncelle
         updateHUD(cur);
@@ -212,16 +338,16 @@
      * Bever Medikal pürüzsüzlüğünde ayak karesini ve üzerine COP çizgisini çizer
      */
     function drawReplayFoot(canvas, item) {
-        const outSize = 350;
-        canvas.width = outSize;
-        canvas.height = outSize;
+        const outSize = OUT_SIZE;
+        if (canvas.width !== outSize) canvas.width = outSize;
+        if (canvas.height !== outSize) canvas.height = outSize;
         const ctx = canvas.getContext('2d');
 
         // Tam siyah zemin
         ctx.fillStyle = "#000000";
         ctx.fillRect(0, 0, outSize, outSize);
 
-        let frameData = item.frameData;
+        let frameData = item.dispFrame || item.frameData;
         let bbox = item.bbox;
         let minR = bbox.minR, maxR = bbox.maxR, minC = bbox.minC, maxC = bbox.maxC;
 
@@ -258,7 +384,6 @@
         }
 
         // 2. Küçük Kaynak Katmanına Aynalayarak (X-Flip Tıbbi Bakış) Çiz
-        let cropCanvas = document.createElement('canvas');
         cropCanvas.width = footW;
         cropCanvas.height = footH;
         let cropCtx = cropCanvas.getContext('2d');
@@ -280,23 +405,16 @@
         cropCtx.putImageData(cropImg, 0, 0);
 
         // 3. Hedef Boyutta Anatomik En-Boy Oranını Koruyarak Büyüt (Bicubic Smoothing)
-        let targetH = Math.round(outSize * 0.86);
-        let scale = targetH / Math.max(footH, 20);
+        // Büyütme oranı adım hazırlanırken sabitlendi (tüm adımlarda aynı); yoksa eski hesap
+        let scale = item.scale || Math.min((outSize * 0.86) / Math.max(footH, 20), (outSize * 0.76) / footW);
         let targetW = Math.round(footW * scale);
-
-        if (targetW > Math.round(outSize * 0.76)) {
-            scale = (outSize * 0.76) / footW;
-            targetW = Math.round(footW * scale);
-            targetH = Math.round(footH * scale);
-        }
+        let targetH = Math.round(footH * scale);
 
         let offX = Math.round((outSize - targetW) / 2);
         let offY = Math.round((outSize - targetH) / 2);
 
-        let upscaleCanvas = document.createElement('canvas');
-        upscaleCanvas.width = outSize;
-        upscaleCanvas.height = outSize;
         let upCtx = upscaleCanvas.getContext('2d');
+        upCtx.clearRect(0, 0, outSize, outSize);
         upCtx.imageSmoothingEnabled = true;
         upCtx.imageSmoothingQuality = 'high';
         upCtx.drawImage(cropCanvas, 0, 0, footW, footH, offX, offY, targetW, targetH);
@@ -461,35 +579,46 @@
      * Oynatma / Duraklatma Döngüsü
      */
     function play() {
-        if (isPlaying) return;
+        if (isPlaying || !timelineFrames.length) return;
         isPlaying = true;
         updatePlayButtonUI();
 
-        function stepPlayback() {
-            if (!isPlaying) return;
+        const last = timelineFrames.length - 1;
+        if (currentTimelineIdx >= last) currentTimelineIdx = 0;
+        playPos = currentTimelineIdx;
+        lastTs = null;
 
-            if (currentTimelineIdx >= timelineFrames.length - 1) {
+        // Ekran yenilemesiyle senkron oynatma; kareler arası karıştırılarak akıcı gösterilir
+        function tick(ts) {
+            if (!isPlaying) return;
+            if (lastTs === null) lastTs = ts;
+            const dt = Math.min(100, ts - lastTs); // sekme arka plandaysa büyük sıçrama olmasın
+            lastTs = ts;
+            playPos += dt * playbackSpeed / TIME_PER_FRAME_MS;
+
+            if (playPos >= last) {
                 if (isLooping) {
-                    currentTimelineIdx = 0;
+                    playPos = 0;
                 } else {
+                    currentTimelineIdx = last;
+                    renderCurrentTimelineFrame();
                     pause();
                     return;
                 }
-            } else {
-                currentTimelineIdx++;
             }
-
-            renderCurrentTimelineFrame();
-
-            let delay = TIME_PER_FRAME_MS / playbackSpeed;
-            playTimer = setTimeout(stepPlayback, delay);
+            currentTimelineIdx = Math.floor(playPos);
+            renderCurrentTimelineFrame(playPos - currentTimelineIdx);
+            rafId = requestAnimationFrame(tick);
         }
-
-        stepPlayback();
+        rafId = requestAnimationFrame(tick);
     }
 
     function pause() {
         isPlaying = false;
+        if (rafId) {
+            cancelAnimationFrame(rafId);
+            rafId = null;
+        }
         if (playTimer) {
             clearTimeout(playTimer);
             playTimer = null;

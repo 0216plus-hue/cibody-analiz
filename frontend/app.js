@@ -83,6 +83,7 @@ let currentDragView = null;
 
 // GÖRÜNÜM KONTROLLERİ
 function showDashboard(clearActive = false) {
+    window._orderPreviewPatient = null;
     try {
         const user = getUser();
         if(user && user.role === 'superadmin') {
@@ -2424,7 +2425,21 @@ if (typeof window !== 'undefined') {
 
 // ─── Ortak Hasta Bilgisi ve Bilgi Kartı Yardımcıları ────────────────────────
 window.getPatientDisplayData = function() {
-    let full = (typeof window.currentPatientFullData !== 'undefined' && window.currentPatientFullData) ? window.currentPatientFullData : null;
+    // Sipariş önizlemesi: seçili hasta yok, bilgiler siparişin hastasından gelir.
+    // Önceki hastanın sessionStorage değerleri karışmasın diye diğer kaynaklara bakılmaz.
+    const op = window._orderPreviewPatient;
+    if (op) {
+        const val = v => (v !== undefined && v !== null && v !== '' && v !== 0 && v !== '0') ? v : null;
+        return {
+            name: op.name || 'Hasta',
+            age: val(op.age) || '-',
+            height: val(op.height),
+            weight: val(op.weight) || '-',
+            shoeSize: val(op.shoe_size),
+            gender: op.gender || '-'
+        };
+    }
+    let full =(typeof window.currentPatientFullData !== 'undefined' && window.currentPatientFullData) ? window.currentPatientFullData : null;
     let pInfo = (typeof globalPatientInfo !== 'undefined' && globalPatientInfo) ? globalPatientInfo : null;
     let found = null;
     if (typeof allPatients !== 'undefined' && Array.isArray(allPatients) && typeof currentPatientId !== 'undefined' && currentPatientId) {
@@ -4351,8 +4366,20 @@ function showTherapistOrders() {
     fetchTherapistOrders();
 }
 
+// PDF indirme için: seçili bir hasta ya da açık bir sipariş önizlemesi var mı?
+window.hasReportPatient = function() {
+    return !!currentPatientId || !!window._orderPreviewPatient;
+};
+// PDF dosya adı eki: hasta ID'si, önizlemede sipariş numarası
+window.reportFileSuffix = function() {
+    if (currentPatientId) return String(currentPatientId);
+    if (window._orderPreviewPatient && window._orderPreviewPatient.orderId) return 'siparis_' + window._orderPreviewPatient.orderId;
+    return 'hasta';
+};
+
 function showAdminOrders() {
-    const av = document.getElementById('adminView');
+    window._orderPreviewPatient = null;
+    const av =document.getElementById('adminView');
     if (av) av.classList.add('hidden');
     const appV = document.getElementById('appView');
     if (appV) appV.classList.remove('hidden');
@@ -4412,7 +4439,15 @@ async function fetchAdminOrders() {
             window._adminOrdersData[o.id] = {
                 static_data: o.static_data,
                 gait_data: o.gait_data,
-                balance_data: o.balance_data
+                balance_data: o.balance_data,
+                patient: {
+                    name: o.patient_name,
+                    age: o.patient_age,
+                    height: o.patient_height,
+                    weight: o.patient_weight,
+                    shoe_size: o.patient_shoe_size,
+                    gender: o.patient_gender
+                }
             };
             const tr = document.createElement('tr');
             const dateStr = formatAppDate(o.created_at, { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
@@ -4499,6 +4534,9 @@ function openOrderReport(orderId, type) {
         const obj = JSON.parse(jsonStr);
         obj.id = 'admin_preview'; // Force ID for history loaders
 
+        // Önizlemede hasta seçili değil: bilgi kartı ve PDF'ler siparişin hastasını kullanır
+        window._orderPreviewPatient = Object.assign({}, orderData.patient || {}, { orderId: orderId });
+
         // 1. Setup view (hide admin orders, show app patient view)
         document.getElementById('adminView').classList.add('hidden');
         document.getElementById('appView').classList.remove('hidden');
@@ -4534,6 +4572,7 @@ function openOrderReport(orderId, type) {
         navBackBtn.classList.remove('hidden');
         navBackBtn.innerHTML = '<i class="fa-solid fa-arrow-left mr-1"></i> Siparişlere Dön';
         navBackBtn.onclick = function() {
+            window._orderPreviewPatient = null;
             // Restore back button
             navBackBtn.innerHTML = '<i class="fa-solid fa-arrow-left mr-1"></i> <span class="hidden md:inline">Tüm Kayıtlı Kişiler\'e Dön</span>';
             navBackBtn.onclick = function() { showDashboard(true); };
@@ -4547,7 +4586,8 @@ function openOrderReport(orderId, type) {
 
         // Görüntülenen sipariş için hasta adını yazalım
         navPatientName.classList.remove('hidden');
-        navPatientName.innerHTML = `<i class="fa-solid fa-eye text-indigo-500 mr-2"></i>Sipariş Önizleme`;
+        const previewName = (orderData.patient && orderData.patient.name && orderData.patient.name !== '-') ? ` · ${escapeHtml(orderData.patient.name)}` : '';
+        navPatientName.innerHTML = `<i class="fa-solid fa-eye text-indigo-500 mr-2"></i>Sipariş Önizleme${previewName}`;
 
         // 2. Inject into global caches and trigger load
         if(type === 'static') {
@@ -4585,70 +4625,66 @@ function openOrderReport(orderId, type) {
     }
 }
 
+// Tabanlık siparişi: doktorun listede gördüğü her analiz, seçenek değeriyle birebir eşlenir.
+// Sipariş verisi başka bir önbellekten değil bu eşlemeden alınır; seçilen analiz neyse o gider.
+window._insoleOptionData = { static: {}, gait: {}, balance: {} };
+window._insoleOptionPatient = null;
+
+function _insoleOptionLabel(d) {
+    const raw = d && (d.date || d.timestamp);
+    if (!raw) return '-';
+    // Eski denge kayıtlarında tarih zaten yerel biçimde ("16.12.2026 15:46:00") saklanmış olabilir
+    if (typeof raw === 'string' && raw.includes('.') && !raw.includes('T')) return raw;
+    const dt = new Date(raw);
+    return isNaN(dt) ? String(raw) : dt.toLocaleString('tr-TR');
+}
+
+async function _fillInsoleSelect(sel, kind, url, pid) {
+    if (!sel) return;
+    window._insoleOptionData[kind] = {};
+    const empty = '<option value="">-- Analiz Seç --</option>';
+    try {
+        const res = await authFetch(url);
+        // Yükleme sürerken başka hastaya geçildiyse bu sonucu kullanma
+        if (currentPatientId != pid) return;
+        sel.innerHTML = empty;
+        if (!res.ok) return;
+        const rows = await res.json();
+        if (currentPatientId != pid) return;
+        rows.forEach(row => {
+            const d = row && row.session_data;
+            if (!row || row.id === undefined || row.id === null || !d || typeof d !== 'object') return;
+            // Anahtar sunucudaki kayıt numarası: her kayıtta var ve benzersiz
+            const key = 'row_' + row.id;
+            window._insoleOptionData[kind][key] = d;
+            const opt = document.createElement('option');
+            opt.value = key;
+            opt.textContent = _insoleOptionLabel(d);
+            sel.appendChild(opt);
+        });
+    } catch (e) {
+        console.error(e);
+        sel.innerHTML = empty;
+    }
+}
+
 async function loadInsoleDropdowns() {
     if(!currentPatientId) return;
-    
-    let selStat = document.getElementById('insoleSelectStatic');
-    let selGait = document.getElementById('insoleSelectGait');
-    let selBal  = document.getElementById('insoleSelectBalance');
+    const pid = currentPatientId;
+    window._insoleOptionPatient = pid;
 
-    if(selStat) selStat.innerHTML = '<option value="">⏳ Yükleniyor...</option>';
-    if(selGait) selGait.innerHTML = '<option value="">⏳ Yükleniyor...</option>';
-    if(selBal)  selBal.innerHTML  = '<option value="">⏳ Yükleniyor...</option>';
+    const selStat = document.getElementById('insoleSelectStatic');
+    const selGait = document.getElementById('insoleSelectGait');
+    const selBal  = document.getElementById('insoleSelectBalance');
 
-    // Statik Ayak
-    try {
-        const res = await authFetch(`/api/static-foot/patient/${currentPatientId}`);
-        if(res.ok) {
-            const data = await res.json();
-            const statics = data.map(d => d.session_data);
-            if(selStat) {
-                selStat.innerHTML = '<option value="">-- Analiz Seç --</option>';
-                statics.forEach(s => {
-                    let opt = document.createElement('option');
-                    opt.value = s.id;
-                    opt.textContent = new Date(s.date).toLocaleString('tr-TR');
-                    selStat.appendChild(opt);
-                });
-            }
-        } else if(selStat) selStat.innerHTML = '<option value="">-- Analiz Seç --</option>';
-    } catch(e) { console.error(e); if(selStat) selStat.innerHTML = '<option value="">-- Analiz Seç --</option>'; }
+    [selStat, selGait, selBal].forEach(sel => { if (sel) sel.innerHTML = '<option value="">⏳ Yükleniyor...</option>'; });
 
-    // Dinamik Yürüme
-    try {
-        const res = await authFetch(`/api/gait/patient/${currentPatientId}`);
-        if(res.ok) {
-            const data = await res.json();
-            const gaits = data.map(d => d.session_data);
-            if(selGait) {
-                selGait.innerHTML = '<option value="">-- Analiz Seç --</option>';
-                gaits.forEach(g => {
-                    let opt = document.createElement('option');
-                    opt.value = g.id;
-                    opt.textContent = new Date(g.timestamp || g.date).toLocaleString('tr-TR');
-                    selGait.appendChild(opt);
-                });
-            }
-        } else if(selGait) selGait.innerHTML = '<option value="">-- Analiz Seç --</option>';
-    } catch(e) { console.error(e); if(selGait) selGait.innerHTML = '<option value="">-- Analiz Seç --</option>'; }
-
-    // Denge Testi
-    try {
-        const res = await authFetch(`/api/balance/patient/${currentPatientId}`);
-        if(res.ok) {
-            const data = await res.json();
-            const balances = data.map(d => d.session_data);
-            if(selBal) {
-                selBal.innerHTML = '<option value="">-- Analiz Seç --</option>';
-                balances.forEach(b => {
-                    let opt = document.createElement('option');
-                    opt.value = b.id;
-                    opt.textContent = b.date.includes('.') ? b.date : new Date(b.date).toLocaleString('tr-TR');
-                    selBal.appendChild(opt);
-                });
-            }
-        } else if(selBal) selBal.innerHTML = '<option value="">-- Analiz Seç --</option>';
-    } catch(e) { console.error(e); if(selBal) selBal.innerHTML = '<option value="">-- Analiz Seç --</option>'; }
+    await Promise.all([
+        _fillInsoleSelect(selStat, 'static',  `/api/static-foot/patient/${pid}`, pid),
+        _fillInsoleSelect(selGait, 'gait',    `/api/gait/patient/${pid}`, pid),
+        _fillInsoleSelect(selBal,  'balance', `/api/balance/patient/${pid}`, pid)
+    ]);
+    if (currentPatientId != pid) return;
 
     fetchPatientInsoleOrders();
 }
@@ -4690,45 +4726,29 @@ async function submitInsoleOrder() {
         return;
     }
     
-    let staticData  = null;
-    let gaitData    = null;
-    let balanceData = null;
-    
-    // Veriyi sunucu cache'inden al (localStorage değil)
-    if(staticId && window.cachedStaticFootHistory) {
-        const found = window.cachedStaticFootHistory.find(x => x.id == staticId);
-        if(found) staticData = JSON.stringify(found);
-    }
-    if(!staticData && staticId) {
-        // Cache boşsa direkt sunucudan çek
-        try {
-            const r = await authFetch(`/api/static-foot/patient/${currentPatientId}`);
-            if(r.ok) { const d = await r.json(); const f = d.find(x => x.session_data && x.session_data.id == staticId); if(f) staticData = JSON.stringify(f.session_data); }
-        } catch(e) {}
+    // Liste başka bir hastaya aitse (hasta değişti, liste yenilenmedi) sipariş verme
+    if (window._insoleOptionPatient != currentPatientId) {
+        alert("Analiz listesi güncel değil. Lütfen sayfayı yenileyip analizleri yeniden seçin.");
+        return;
     }
 
-    if(gaitId && window.cachedGaitHistory) {
-        const found = window.cachedGaitHistory.find(x => x.id == gaitId);
-        if(found) gaitData = JSON.stringify(found);
-    }
-    if(!gaitData && gaitId) {
-        try {
-            const r = await authFetch(`/api/gait/patient/${currentPatientId}`);
-            if(r.ok) { const d = await r.json(); const f = d.find(x => x.session_data && x.session_data.id == gaitId); if(f) gaitData = JSON.stringify(f.session_data); }
-        } catch(e) {}
+    // Seçilen her analiz, listede gösterilen kaydın kendisi olmalı; bulunamazsa sipariş durdurulur
+    const missing = [];
+    const pickData = (kind, val, label) => {
+        if (!val) return null;
+        const d = window._insoleOptionData[kind] && window._insoleOptionData[kind][val];
+        if (!d) { missing.push(label); return null; }
+        return JSON.stringify(d);
+    };
+    const staticData  = pickData('static',  staticId,  'Statik Ayak');
+    const gaitData    = pickData('gait',    gaitId,    'Dinamik Yürüme');
+    const balanceData = pickData('balance', balanceId, 'Denge Testi');
+
+    if (missing.length) {
+        alert("Seçilen analiz bulunamadı: " + missing.join(', ') + ". Lütfen sayfayı yenileyip yeniden seçin.");
+        return;
     }
 
-    if(balanceId && window.cachedBalanceHistory) {
-        const found = window.cachedBalanceHistory.find(x => x.id == balanceId);
-        if(found) balanceData = JSON.stringify(found);
-    }
-    if(!balanceData && balanceId) {
-        try {
-            const r = await authFetch(`/api/balance/patient/${currentPatientId}`);
-            if(r.ok) { const d = await r.json(); const f = d.find(x => x.session_data && x.session_data.id == balanceId); if(f) balanceData = JSON.stringify(f.session_data); }
-        } catch(e) {}
-    }
-    
     const btn = document.getElementById('btnSubmitInsoleOrder');
     btn.disabled = true;
     btn.innerHTML = '<i class="fa-solid fa-spinner fa-spin"></i> Gönderiliyor...';

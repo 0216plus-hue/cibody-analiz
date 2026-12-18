@@ -504,7 +504,7 @@ function removeStep(idx) {
 }
 
 window.downloadGaitPdf = async function() {
-    if (!currentPatientId) {
+    if (!window.hasReportPatient()) {
         if(typeof showToast === 'function') showToast("Lütfen bir hasta seçin.");
         return;
     }
@@ -533,7 +533,7 @@ window.downloadGaitPdf = async function() {
         pt: 'analise_dinamica_marcha'
     };
     const prefix = filenamePrefixes[lang] || 'dinamik_yurume_analizi';
-    const pdfFilename = `${prefix}_${currentPatientId}.pdf`;
+    const pdfFilename = `${prefix}_${window.reportFileSuffix()}.pdf`;
 
     const _trans = (window.translateText || (s => s));
     const transSubtitle = _trans("Dinamik Yürüme Analizi Raporu");
