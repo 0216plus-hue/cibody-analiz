@@ -137,6 +137,9 @@ function afterLogin(role, name) {
     }
     if (role === 'superadmin') {
         showAdminView(name);
+    } else if (role === 'orthotist') {
+        // Ortez-protez uzmanı yalnızca kendisine gelen siparişleri görür
+        if (typeof showAdminOrders === 'function') showAdminOrders();
     } else {
         showDashboard();
     }
@@ -182,12 +185,20 @@ let editingUserId = null;
 
 async function loadAdminDashboard() {
     try {
-        const [statsRes, usersRes] = await Promise.all([
+        const [statsRes, usersRes, orthRes] = await Promise.all([
             authFetch('/api/admin/stats'),
-            authFetch('/api/admin/users')
+            authFetch('/api/admin/users'),
+            authFetch('/api/admin/orthotists')
         ]);
         const stats = await statsRes.json();
         const users = await usersRes.json();
+        const orthotists = orthRes.ok ? await orthRes.json() : [];
+        window._adminUsers = {};
+        users.forEach(u => { window._adminUsers[u.id] = Object.assign({ role: 'therapist' }, u); });
+        orthotists.forEach(o => { window._adminUsers[o.id] = Object.assign({ role: 'orthotist' }, o); });
+        window._adminOrthotists = orthotists;
+        fillOrthotistSelect('newTherapistOrthotist', '');
+        renderOrthotistTable(orthotists);
 
         document.getElementById('adminStatTherapists').textContent = stats.total_therapists || 0;
         document.getElementById('adminStatPatients').textContent   = stats.total_patients   || 0;
@@ -204,7 +215,7 @@ function renderTherapistTable(users) {
     const tbody = document.getElementById('therapistTableBody');
     if (!tbody) return;
     if (users.length === 0) {
-        tbody.innerHTML = '<tr><td colspan="7" class="text-center py-8 text-slate-400">Henüz terapist eklenmemiş.</td></tr>';
+        tbody.innerHTML = '<tr><td colspan="8" class="text-center py-8 text-slate-400">Henüz terapist eklenmemiş.</td></tr>';
         return;
     }
     tbody.innerHTML = users.map(u => `
@@ -222,10 +233,13 @@ function renderTherapistTable(users) {
                     ${u.monthly_analyses} / ${u.monthly_limit}
                 </span>
             </td>
+            <td class="py-3 px-3 text-sm">${u.orthotist_name
+                ? `<span class="px-2 py-1 rounded-lg bg-amber-50 text-amber-700 text-xs font-bold">${escapeHtml(u.orthotist_name)}</span>`
+                : '<span class="text-xs text-slate-400">— Atanmadı —</span>'}</td>
             <td class="py-3 px-3 text-sm text-slate-400">${new Date(u.created_at).toLocaleDateString('tr-TR')}</td>
             <td class="py-3 px-3 text-right flex justify-end gap-2">
                 <button onclick="viewTherapistDetail(${u.id})" class="bg-slate-100 hover:bg-slate-200 text-slate-700 px-3 py-1 rounded-lg text-xs font-bold transition">Detay</button>
-                <button onclick="openEditTherapist(${u.id}, '${jsAttr(u.name)}', '${jsAttr(u.email)}', ${Number(u.monthly_limit)||0}, ${u.is_active ? 'true' : 'false'})" class="bg-indigo-50 hover:bg-indigo-100 text-indigo-900 px-3 py-1 rounded-lg text-xs font-bold transition">Düzenle</button>
+                <button onclick="openEditUser(${Number(u.id)})" class="bg-indigo-50 hover:bg-indigo-100 text-indigo-900 px-3 py-1 rounded-lg text-xs font-bold transition">Düzenle</button>
                 <button onclick="deleteTherapist(${u.id})" class="text-slate-300 hover:text-red-500 hover:bg-red-50 w-7 h-7 rounded-lg flex items-center justify-center transition">
                     <i class="fa-solid fa-trash text-xs"></i>
                 </button>
@@ -258,23 +272,47 @@ async function viewTherapistDetail(userId) {
     }
 }
 
-function openEditTherapist(id, name, email, limit, isActive) {
-    editingUserId = id;
-    document.getElementById('editTherapistName').value   = name;
-    document.getElementById('editTherapistEmail').value  = email;
-    document.getElementById('editTherapistLimit').value  = limit;
-    document.getElementById('editTherapistActive').checked = isActive;
-    document.getElementById('editTherapistPassword').value = '';
-    document.getElementById('editTherapistModal').classList.remove('hidden');
+// Uzman seçim kutusunu mevcut ortez-protez uzmanlarıyla doldurur
+function fillOrthotistSelect(selectId, selectedId) {
+    const sel = document.getElementById(selectId);
+    if (!sel) return;
+    const list = Array.isArray(window._adminOrthotists) ? window._adminOrthotists : [];
+    sel.innerHTML = '<option value="">— Atanmadı —</option>' + list.map(o =>
+        `<option value="${Number(o.id)}">${escapeHtml(o.name)}${o.is_active ? '' : ' (pasif)'}</option>`).join('');
+    sel.value = selectedId ? String(selectedId) : '';
 }
 
+function openEditUser(id) {
+    const u = window._adminUsers && window._adminUsers[id];
+    if (!u) return;
+    editingUserId = id;
+    const isOrth = u.role === 'orthotist';
+    document.getElementById('editTherapistTitle').textContent = isOrth ? 'Ortez-Protez Uzmanı Düzenle' : 'Terapist Düzenle';
+    document.getElementById('editTherapistName').value   = u.name || '';
+    document.getElementById('editTherapistEmail').value  = u.email || '';
+    document.getElementById('editTherapistLimit').value  = Number(u.monthly_limit) || 0;
+    document.getElementById('editTherapistActive').checked = !!u.is_active;
+    document.getElementById('editTherapistPassword').value = '';
+    document.getElementById('editTherapistLimitWrap').classList.toggle('hidden', isOrth);
+    document.getElementById('editTherapistOrthotistWrap').classList.toggle('hidden', isOrth);
+    if (!isOrth) fillOrthotistSelect('editTherapistOrthotist', u.orthotist_id);
+    document.getElementById('editTherapistModal').classList.remove('hidden');
+}
+// Eski çağrılar için
+function openEditTherapist(id) { openEditUser(id); }
+
 async function saveTherapist() {
+    const u = (window._adminUsers && window._adminUsers[editingUserId]) || {};
     const body = {
         name: document.getElementById('editTherapistName').value,
         email: document.getElementById('editTherapistEmail').value,
-        monthly_limit: parseInt(document.getElementById('editTherapistLimit').value),
         is_active: document.getElementById('editTherapistActive').checked,
     };
+    if (u.role !== 'orthotist') {
+        body.monthly_limit = parseInt(document.getElementById('editTherapistLimit').value);
+        const oid = document.getElementById('editTherapistOrthotist').value;
+        body.orthotist_id = oid ? parseInt(oid) : null;
+    }
     const pass = document.getElementById('editTherapistPassword').value;
     if (pass) body.password = pass;
 
@@ -287,6 +325,9 @@ async function saveTherapist() {
         if (res.ok) {
             document.getElementById('editTherapistModal').classList.add('hidden');
             loadAdminDashboard();
+        } else {
+            const data = await res.json().catch(() => ({}));
+            alert(data.detail || 'Kayıt hatası.');
         }
     } catch (err) { alert('Kayıt hatası.'); }
 }
@@ -296,13 +337,15 @@ async function createTherapist() {
     const email = document.getElementById('newTherapistEmail').value.trim();
     const pass  = document.getElementById('newTherapistPassword').value;
     const limit = parseInt(document.getElementById('newTherapistLimit').value) || 100;
+    const orthSel = document.getElementById('newTherapistOrthotist');
+    const orthotist_id = orthSel && orthSel.value ? parseInt(orthSel.value) : null;
     if (!name || !email || !pass) { alert('Tüm alanlar zorunludur.'); return; }
 
     try {
         const res = await authFetch('/api/admin/users', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ name, email, password: pass, monthly_limit: limit })
+            body: JSON.stringify({ name, email, password: pass, monthly_limit: limit, role: 'therapist', orthotist_id })
         });
         const data = await res.json();
         if (res.ok) {
@@ -314,6 +357,66 @@ async function createTherapist() {
             loadAdminDashboard();
         } else { alert(data.detail || 'Hata.'); }
     } catch (err) { alert('Sunucu hatası.'); }
+}
+
+function renderOrthotistTable(list) {
+    const tbody = document.getElementById('orthotistTableBody');
+    if (!tbody) return;
+    if (!list.length) {
+        tbody.innerHTML = '<tr><td colspan="6" class="text-center py-8 text-slate-400">Henüz ortez-protez uzmanı eklenmemiş.</td></tr>';
+        return;
+    }
+    tbody.innerHTML = list.map(o => `
+        <tr class="border-b border-slate-100 hover:bg-slate-50 transition-colors">
+            <td class="py-3 px-3 text-sm font-bold text-slate-800">${escapeHtml(o.name)}</td>
+            <td class="py-3 px-3 text-sm text-slate-500">${escapeHtml(o.email)}</td>
+            <td class="py-3 px-3 text-center">
+                <span class="px-2 py-1 rounded-full text-xs font-bold ${o.is_active ? 'bg-emerald-100 text-emerald-700' : 'bg-red-100 text-red-600'}">
+                    ${o.is_active ? 'Aktif' : 'Pasif'}
+                </span>
+            </td>
+            <td class="py-3 px-3 text-center text-sm text-slate-600">${Number(o.therapist_count) || 0}</td>
+            <td class="py-3 px-3 text-center text-sm ${o.pending_orders ? 'text-amber-600 font-bold' : 'text-slate-600'}">${Number(o.pending_orders) || 0}</td>
+            <td class="py-3 px-3 text-right flex justify-end gap-2">
+                <button onclick="openEditUser(${Number(o.id)})" class="bg-indigo-50 hover:bg-indigo-100 text-indigo-900 px-3 py-1 rounded-lg text-xs font-bold transition">Düzenle</button>
+                <button onclick="deleteOrthotist(${Number(o.id)})" class="text-slate-300 hover:text-red-500 hover:bg-red-50 w-7 h-7 rounded-lg flex items-center justify-center transition">
+                    <i class="fa-solid fa-trash text-xs"></i>
+                </button>
+            </td>
+        </tr>
+    `).join('');
+}
+
+function openNewOrthotist() {
+    ['newOrthotistName', 'newOrthotistEmail', 'newOrthotistPassword'].forEach(id => { document.getElementById(id).value = ''; });
+    document.getElementById('newOrthotistModal').classList.remove('hidden');
+}
+
+async function createOrthotist() {
+    const name  = document.getElementById('newOrthotistName').value.trim();
+    const email = document.getElementById('newOrthotistEmail').value.trim();
+    const pass  = document.getElementById('newOrthotistPassword').value;
+    if (!name || !email || !pass) { alert('Tüm alanlar zorunludur.'); return; }
+    try {
+        const res = await authFetch('/api/admin/users', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ name, email, password: pass, role: 'orthotist' })
+        });
+        const data = await res.json();
+        if (res.ok) {
+            document.getElementById('newOrthotistModal').classList.add('hidden');
+            loadAdminDashboard();
+        } else { alert(data.detail || 'Hata.'); }
+    } catch (err) { alert('Sunucu hatası.'); }
+}
+
+async function deleteOrthotist(id) {
+    if (!confirm('Bu ortez-protez uzmanını silmek istediğinize emin misiniz? Bağlı fizyoterapistlerin ataması kaldırılır; siparişler süper admin panelinde kalır.')) return;
+    try {
+        const res = await authFetch(`/api/admin/users/${id}`, { method: 'DELETE' });
+        if (res.ok) loadAdminDashboard();
+    } catch (err) { alert('Silme hatası.'); }
 }
 
 async function deleteTherapist(id) {
@@ -343,6 +446,9 @@ function initApp() {
         // Token var — direkt role göre yönlendir
         if (user.role === 'superadmin') {
             showAdminView(user.name);
+        } else if (user.role === 'orthotist') {
+            // Ortez-protez uzmanı yalnızca kendisine gelen siparişleri görür
+            if (typeof showAdminOrders === 'function') showAdminOrders();
         } else {
             if (typeof showDashboard === 'function') {
                 showDashboard(false);

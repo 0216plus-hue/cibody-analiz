@@ -13,10 +13,12 @@ class User(Base):
     phone = Column(String, nullable=True)
 
     hashed_password = Column(String, nullable=False)
-    role = Column(String, default="therapist")  # "superadmin" veya "therapist"
+    role = Column(String, default="therapist")  # "superadmin", "therapist" veya "orthotist" (ortez-protez uzmanı)
     is_active = Column(Boolean, default=True)
     monthly_limit = Column(Integer, default=100)
     created_at = Column(DateTime, default=datetime.utcnow)
+    # Fizyoterapistin tabanlık siparişlerini ileteceği ortez-protez uzmanı (users.id)
+    orthotist_id = Column(Integer, ForeignKey("users.id"), nullable=True)
 
     patients = relationship("Patient", back_populates="owner")
 
@@ -223,6 +225,8 @@ class InsoleOrder(Base):
     id = Column(Integer, primary_key=True, index=True)
     patient_id = Column(Integer, ForeignKey("patients.id"))
     therapist_id = Column(Integer, ForeignKey("users.id"))
+    # Siparişin iletildiği ortez-protez uzmanı (sipariş anındaki atama saklanır)
+    orthotist_id = Column(Integer, ForeignKey("users.id"), nullable=True)
     
     status = Column(String, default="Bekliyor") # "Bekliyor", "Tabanlık Baskısı Yapıldı", "Kargolandı", "Tamamlandı", "İptal"
     
@@ -236,7 +240,8 @@ class InsoleOrder(Base):
     updated_at = Column(DateTime, default=datetime.utcnow, onupdate=datetime.utcnow)
     
     patient = relationship("Patient")
-    therapist = relationship("User")
+    therapist = relationship("User", foreign_keys=[therapist_id])
+    orthotist = relationship("User", foreign_keys=[orthotist_id])
 
 class StaticFootSession(Base):
     __tablename__ = "static_foot_sessions"

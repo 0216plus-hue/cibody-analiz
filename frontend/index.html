@@ -626,15 +626,70 @@
                                 <th class="pb-3 px-3 text-center">Durum</th>
                                 <th class="pb-3 px-3 text-center">Hasta</th>
                                 <th class="pb-3 px-3 text-center">Bu Ay / Limit</th>
+                                <th class="pb-3 px-3">Ortez-Protez Uzmanı</th>
                                 <th class="pb-3 px-3">Kayıt Tarihi</th>
                                 <th class="pb-3 px-3 text-right">İşlem</th>
                             </tr>
                         </thead>
                         <tbody id="therapistTableBody">
-                            <tr><td colspan="7" class="text-center py-8 text-slate-400">Yükleniyor...</td></tr>
+                            <tr><td colspan="8" class="text-center py-8 text-slate-400">Yükleniyor...</td></tr>
                         </tbody>
                     </table>
                 </div>
+            </div>
+
+            <!-- Ortez-Protez Uzmanları -->
+            <div class="bg-white rounded-2xl border border-slate-200 shadow-sm p-6 mt-8">
+                <div class="flex justify-between items-center mb-2">
+                    <h2 class="text-xl font-bold text-slate-800"><i class="fa-solid fa-shoe-prints text-amber-500 mr-2"></i>Ortez-Protez Uzmanları</h2>
+                    <button onclick="openNewOrthotist()"
+                        class="bg-amber-500 hover:bg-amber-400 text-white font-bold px-5 py-2.5 rounded-xl text-sm flex items-center gap-2 shadow-sm transition">
+                        <i class="fa-solid fa-user-plus"></i> Yeni Uzman Ekle
+                    </button>
+                </div>
+                <p class="text-xs text-slate-500 mb-5">Uzman kendi e-posta ve şifresiyle giriş yapar; yalnızca kendisine atanmış fizyoterapistlerin tabanlık siparişlerini görür ve durumlarını günceller.</p>
+                <div class="overflow-x-auto">
+                    <table class="w-full text-left">
+                        <thead class="text-xs text-slate-400 uppercase font-bold border-b border-slate-200">
+                            <tr>
+                                <th class="pb-3 px-3">Ad Soyad / Firma</th>
+                                <th class="pb-3 px-3">E-posta</th>
+                                <th class="pb-3 px-3 text-center">Durum</th>
+                                <th class="pb-3 px-3 text-center">Bağlı Fizyoterapist</th>
+                                <th class="pb-3 px-3 text-center">Bekleyen Sipariş</th>
+                                <th class="pb-3 px-3 text-right">İşlem</th>
+                            </tr>
+                        </thead>
+                        <tbody id="orthotistTableBody">
+                            <tr><td colspan="6" class="text-center py-8 text-slate-400">Yükleniyor...</td></tr>
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+        </div>
+
+        <!-- Yeni Ortez-Protez Uzmanı Modal -->
+        <div id="newOrthotistModal" class="hidden fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50">
+            <div class="bg-white rounded-2xl shadow-2xl p-8 w-full max-w-md mx-4">
+                <div class="flex justify-between items-center mb-6">
+                    <h3 class="text-xl font-bold text-slate-800">Yeni Ortez-Protez Uzmanı</h3>
+                    <button onclick="document.getElementById('newOrthotistModal').classList.add('hidden')" class="text-slate-400 hover:text-slate-600">
+                        <i class="fa-solid fa-times text-xl"></i>
+                    </button>
+                </div>
+                <div class="space-y-4">
+                    <div><label class="text-xs font-bold text-slate-500 block mb-1">Ad Soyad / Firma</label>
+                    <input id="newOrthotistName" type="text" class="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-900" placeholder="Ortez Atölyesi / Uzman adı"></div>
+
+                    <div><label class="text-xs font-bold text-slate-500 block mb-1">E-posta (kullanıcı adı)</label>
+                    <input id="newOrthotistEmail" type="email" class="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-900" placeholder="uzman@ortez.com"></div>
+
+                    <div><label class="text-xs font-bold text-slate-500 block mb-1">Şifre</label>
+                    <input id="newOrthotistPassword" type="password" class="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-900" placeholder="En az 8 karakter"></div>
+                </div>
+                <button onclick="createOrthotist()" class="mt-6 w-full bg-amber-500 hover:bg-amber-400 text-white font-bold py-3 rounded-xl transition shadow-sm">
+                    <i class="fa-solid fa-save mr-2"></i>Uzmanı Oluştur
+                </button>
             </div>
         </div>
 
@@ -659,6 +714,9 @@
 
                     <div><label class="text-xs font-bold text-slate-500 block mb-1">Aylık Rapor Limiti</label>
                     <input id="newTherapistLimit" type="number" value="100" class="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-900"></div>
+
+                    <div><label class="text-xs font-bold text-slate-500 block mb-1">Ortez-Protez Uzmanı (siparişler bu uzmana iletilir)</label>
+                    <select id="newTherapistOrthotist" class="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-900"><option value="">— Atanmadı —</option></select></div>
                 </div>
                 <button onclick="createTherapist()" class="mt-6 w-full bg-indigo-900 hover:bg-indigo-800 text-white font-bold py-3 rounded-xl transition shadow-sm">
                     <i class="fa-solid fa-save mr-2"></i>Terapist Oluştur
@@ -670,7 +728,7 @@
         <div id="editTherapistModal" class="hidden fixed inset-0 bg-black/60 backdrop-blur-sm flex items-center justify-center z-50">
             <div class="bg-white rounded-2xl shadow-2xl p-8 w-full max-w-md mx-4">
                 <div class="flex justify-between items-center mb-6">
-                    <h3 class="text-xl font-bold text-slate-800">Terapist Düzenle</h3>
+                    <h3 id="editTherapistTitle" class="text-xl font-bold text-slate-800">Terapist Düzenle</h3>
                     <button onclick="document.getElementById('editTherapistModal').classList.add('hidden')" class="text-slate-400 hover:text-slate-600">
                         <i class="fa-solid fa-times text-xl"></i>
                     </button>
@@ -685,8 +743,11 @@
                     <div><label class="text-xs font-bold text-slate-500 block mb-1">Yeni Şifre (boş bırakılırsa değişmez)</label>
                     <input id="editTherapistPassword" type="password" class="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-900" placeholder="Değiştirmek için yazın"></div>
 
-                    <div><label class="text-xs font-bold text-slate-500 block mb-1">Aylık Rapor Limiti</label>
+                    <div id="editTherapistLimitWrap"><label class="text-xs font-bold text-slate-500 block mb-1">Aylık Rapor Limiti</label>
                     <input id="editTherapistLimit" type="number" class="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-900"></div>
+
+                    <div id="editTherapistOrthotistWrap"><label class="text-xs font-bold text-slate-500 block mb-1">Ortez-Protez Uzmanı (siparişler bu uzmana iletilir)</label>
+                    <select id="editTherapistOrthotist" class="w-full px-4 py-3 bg-slate-50 border border-slate-200 rounded-xl text-sm focus:outline-none focus:ring-2 focus:ring-indigo-900"><option value="">— Atanmadı —</option></select></div>
 
                     <label class="flex items-center gap-3 cursor-pointer">
                         <input id="editTherapistActive" type="checkbox" class="w-4 h-4 text-indigo-900 rounded">
@@ -935,9 +996,9 @@
                     <div class="bg-red-50 p-3 rounded-xl">
                         <i class="fa-solid fa-boxes-packing text-red-600 text-xl"></i>
                     </div>
-                    <h2 class="text-2xl font-bold text-slate-800">Süper Admin Sipariş Paneli</h2>
+                    <h2 id="adminOrdersTitle" class="text-2xl font-bold text-slate-800">Süper Admin Sipariş Paneli</h2>
                 </div>
-                <button onclick="const u = getUser(); if(u) showAdminView(u.name);" class="bg-slate-800 hover:bg-slate-900 text-white px-4 py-2 rounded-xl text-sm font-bold transition flex items-center">
+                <button id="adminOrdersBackBtn" onclick="const u = getUser(); if(u) showAdminView(u.name);" class="bg-slate-800 hover:bg-slate-900 text-white px-4 py-2 rounded-xl text-sm font-bold transition flex items-center">
                     <i class="fa-solid fa-arrow-left mr-2"></i> Admin Paneline Dön
                 </button>
             </div>
@@ -949,6 +1010,7 @@
                             <tr class="bg-slate-50 text-slate-500 text-xs border-b border-slate-100 uppercase">
                                 <th class="py-3 px-4 font-semibold">Sipariş ID</th>
                                 <th class="py-3 px-4 font-semibold">Terapist</th>
+                                <th id="adminOrdersOrthCol" class="py-3 px-4 font-semibold">Ortez Uzmanı</th>
                                 <th class="py-3 px-4 font-semibold">Hasta Adı</th>
                                 <th class="py-3 px-4 font-semibold">Tarih</th>
                                 <th class="py-3 px-4 font-semibold">Durum</th>
@@ -956,7 +1018,7 @@
                             </tr>
                         </thead>
                         <tbody id="adminOrdersTableBody" class="divide-y divide-slate-50 text-sm">
-                            <tr><td colspan="6" class="text-center py-4 text-slate-400 italic">Yükleniyor...</td></tr>
+                            <tr><td colspan="7" class="text-center py-4 text-slate-400 italic">Yükleniyor...</td></tr>
                         </tbody>
                     </table>
                 </div>
@@ -2296,12 +2358,40 @@
 
         </div>
     </div>
+
+    <!-- Uzman / Ortez Notu: analizle kaydedilir, PDF'te ve tabanlık siparişinde görünür -->
+    <div id="staticFootNoteCard" class="w-full max-w-[976px] mx-auto mt-4 bg-white border-2 border-amber-200 rounded-2xl p-4 shadow-sm">
+        <div class="flex flex-wrap items-center justify-between gap-2 mb-2">
+            <h4 class="text-xs font-black text-slate-800 uppercase tracking-wider flex items-center gap-1.5">
+                <i class="fa-solid fa-notes-medical text-amber-500"></i>
+                <span data-i18n="Uzman Notu (Ortez / Tabanlık)">Uzman Notu (Ortez / Tabanlık)</span>
+            </h4>
+            <div class="flex items-center gap-2">
+                <span id="staticFootNoteStatus" class="text-[11px] font-bold text-slate-400"></span>
+                <button id="btnSaveStaticFootNote" type="button" onclick="saveStaticFootNote()" class="hidden bg-amber-500 hover:bg-amber-400 text-white text-xs font-bold py-1.5 px-3 rounded-lg transition-all shadow-sm flex items-center gap-1.5">
+                    <i class="fa-solid fa-floppy-disk"></i> <span data-i18n="Notu Kaydet">Notu Kaydet</span>
+                </button>
+            </div>
+        </div>
+        <textarea id="staticFootExpertNote" rows="4" maxlength="3000" oninput="onStaticFootNoteInput()"
+            class="w-full text-sm text-slate-800 bg-slate-50 border border-slate-200 rounded-xl p-3 focus:outline-none focus:ring-2 focus:ring-amber-300 resize-y"
+            placeholder="Hasta hakkında ortez / tabanlık üreticisine iletilecek notlar (örn. ağrı bölgesi, ayakkabı tipi, istenen destek, dikkat edilecekler)..."></textarea>
+        <p class="text-[10px] text-slate-400 mt-1" data-i18n="Bu not analizle birlikte kaydedilir, PDF raporunda ve tabanlık siparişinde görünür.">Bu not analizle birlikte kaydedilir, PDF raporunda ve tabanlık siparişinde görünür.</p>
+    </div>
     <script>
         window.isFootLive = false;
         window.isFootWsConnected = false;
         
         window.startStaticFootAnalysis = function() {
             window.isFootLive = true;
+            // Önceki kayıtlı analizin notu yeni analize taşınmasın / yanlış kayda yazılmasın
+            if (window._staticFootRowId) {
+                const noteEl = document.getElementById('staticFootExpertNote');
+                if (noteEl) { noteEl.value = ''; noteEl.readOnly = false; }
+            }
+            window._staticFootRowId = null;
+            if (window.setStaticFootNoteState) window.setStaticFootNoteState('live');
+            window._staticFootScaleMax = null; // yeni analizde renk ölçeği sıfırdan başlasın
             const banner = document.getElementById('staticFootPatientBanner');
             if (banner) banner.classList.add('hidden');
             
@@ -2331,7 +2421,6 @@
             if (!canvas) return;
             const ctx = canvas.getContext("2d");
             
-            const HASSASIYET = 1.1;
 
             const palCanvas = document.createElement('canvas');
             palCanvas.width = 1; palCanvas.height = 256;
@@ -2350,9 +2439,83 @@
             pCtx.fillRect(0, 0, 1, 256);
             const palette = pCtx.getImageData(0, 0, 1, 256).data;
 
-            const alphaCanvas = document.createElement('canvas');
-            alphaCanvas.width = 480; alphaCanvas.height = 480;
-            const alphaCtx = alphaCanvas.getContext('2d');
+            /**
+             * Basınç haritası: her pikselin rengi, çevresindeki sensörlerin ağırlıklı ORTALAMASINDAN gelir.
+             * (Eski yöntemde sensör lekeleri üst üste toplanıyor, orta basınç bile kırmızı görünüyordu.)
+             * Renk ölçeği: ölçümün kendi tepe basıncı (%99 yüzdelik) kırmızı; canlı akışta ölçek yumuşak değişir.
+             */
+            window.renderStaticPressureMap = function(ctx, grid, opts) {
+                opts = opts || {};
+                const N = 48, OUT = 480, CELL = 10;
+                // 1) 3x3 Gauss ağırlıklı ortalama (toplama yok)
+                const k = [1, 2, 1, 2, 4, 2, 1, 2, 1];
+                const sm = new Float32Array(N * N);
+                for (let r = 0; r < N; r++) {
+                    for (let c = 0; c < N; c++) {
+                        let sum = 0, w = 0;
+                        for (let dr = -1; dr <= 1; dr++) {
+                            for (let dc = -1; dc <= 1; dc++) {
+                                const rr = r + dr, cc = c + dc;
+                                if (rr < 0 || rr >= N || cc < 0 || cc >= N) continue;
+                                const ww = k[(dr + 1) * 3 + dc + 1];
+                                sum += grid[rr * N + cc] * ww; w += ww;
+                            }
+                        }
+                        sm[r * N + c] = sum / w;
+                    }
+                }
+                // 2) Renk ölçeği: tepe basınç (gürültü büyümesin diye en az 40)
+                const vals = [];
+                for (let i = 0; i < sm.length; i++) if (sm[i] > 3) vals.push(sm[i]);
+                vals.sort((a, b) => a - b);
+                let peak = vals.length ? vals[Math.floor((vals.length - 1) * 0.99)] : 40;
+                peak = Math.max(40, peak);
+                let scaleMax = peak;
+                if (opts.smoothScale) {
+                    const prev = window._staticFootScaleMax;
+                    scaleMax = prev ? prev * 0.85 + peak * 0.15 : peak;
+                    window._staticFootScaleMax = scaleMax;
+                }
+                // 3) Çift doğrusal büyütme + renklendirme
+                const img = ctx.createImageData(OUT, OUT);
+                const px = img.data;
+                for (let y = 0; y < OUT; y++) {
+                    const gy = Math.min(N - 1, Math.max(0, (y - CELL / 2) / CELL));
+                    const y0 = Math.floor(gy), y1 = Math.min(N - 1, y0 + 1), fy = gy - y0;
+                    for (let x = 0; x < OUT; x++) {
+                        const gx = Math.min(N - 1, Math.max(0, (x - CELL / 2) / CELL));
+                        const x0 = Math.floor(gx), x1 = Math.min(N - 1, x0 + 1), fx = gx - x0;
+                        const v = (sm[y0 * N + x0] * (1 - fx) + sm[y0 * N + x1] * fx) * (1 - fy)
+                                + (sm[y1 * N + x0] * (1 - fx) + sm[y1 * N + x1] * fx) * fy;
+                        const o = (y * OUT + x) * 4;
+                        if (v > 3) {
+                            const ci = Math.min(255, Math.round(12 + 243 * Math.min(1, v / scaleMax))) * 4;
+                            px[o] = palette[ci]; px[o + 1] = palette[ci + 1]; px[o + 2] = palette[ci + 2];
+                        }
+                        px[o + 3] = 255;
+                    }
+                }
+                ctx.putImageData(img, 0, 0);
+                drawPressureLegend(ctx);
+                return scaleMax;
+            };
+
+            // Sağ alt köşede renk göstergesi (PDF'te de görünür)
+            function drawPressureLegend(ctx) {
+                const _t = (window.translateText || (s => s));
+                const x = 452, y0 = 330, h = 120, w = 10;
+                for (let i = 0; i < h; i++) {
+                    const ci = Math.round(12 + 243 * (1 - i / (h - 1))) * 4;
+                    ctx.fillStyle = `rgb(${palette[ci]},${palette[ci + 1]},${palette[ci + 2]})`;
+                    ctx.fillRect(x, y0 + i, w, 1);
+                }
+                ctx.strokeStyle = 'rgba(255,255,255,0.5)'; ctx.lineWidth = 1;
+                ctx.strokeRect(x - 0.5, y0 - 0.5, w + 1, h + 1);
+                ctx.fillStyle = 'rgba(255,255,255,0.85)'; ctx.font = 'bold 10px Arial'; ctx.textAlign = 'right';
+                ctx.fillText(_t('Yüksek'), x - 4, y0 + 8);
+                ctx.fillText(_t('Düşük'), x - 4, y0 + h);
+                ctx.textAlign = 'left';
+            }
 
             const WIDTH = 48;
             const HEIGHT = 48;
@@ -2472,10 +2635,11 @@
                 }
 
                 let readStart = window.lastStableRow * 48;
-                alphaCtx.clearRect(0, 0, 480, 480);
                 
                 let totalP = 0, leftP = 0, rightP = 0, topP = 0, bottomP = 0;
                 let wX = 0, wY = 0;
+                // Ekranda görünen yönde (X aynalı) ham basınç ızgarası: çizim ve kayıt için
+                const grid = new Float32Array(FRAME_SIZE);
 
                 for (let i = 0; i < FRAME_SIZE; i++) {
                     let val = tempFrame[readStart + i];
@@ -2492,30 +2656,11 @@
                         if (y < 24) topP += val; else bottomP += val;
                         wX += cx * val;
                         wY += cy * val;
-
-                        let normP = Math.min(1.0, val / 255);
-                        let radGrd = alphaCtx.createRadialGradient(cx, cy, 0, cx, cy, 18);
-                        radGrd.addColorStop(0, `rgba(255, 255, 255, ${normP * 0.95})`);
-                        radGrd.addColorStop(0.5, `rgba(255, 255, 255, ${normP * 0.5})`);
-                        radGrd.addColorStop(1, `rgba(255, 255, 255, 0)`);
-                        alphaCtx.fillStyle = radGrd;
-                        alphaCtx.fillRect(cx - 18, cy - 18, 36, 36);
+                        grid[y * WIDTH + mirroredX] = val;
                     }
                 }
 
-                let imgData = alphaCtx.getImageData(0,0,480,480);
-                let pixels = imgData.data;
-                for(let i=0; i<pixels.length; i+=4) {
-                    let intensity = Math.min(255, pixels[i+3] * HASSASIYET); 
-                    if(intensity > 0) {
-                        let cIdx = Math.floor(intensity) * 4;
-                        pixels[i]   = palette[cIdx];     
-                        pixels[i+1] = palette[cIdx+1];   
-                        pixels[i+2] = palette[cIdx+2];   
-                        pixels[i+3] = 255;               
-                    }
-                }
-                ctx.putImageData(imgData, 0, 0);
+                window.renderStaticPressureMap(ctx, grid, { smoothScale: true });
 
                 let ptsL = [], ptsR = [];
                 for (let i = 0; i < FRAME_SIZE; i++) {
@@ -2643,7 +2788,10 @@
                 lastFootData = {
                     leftClarke, leftArch, rightClarke, rightArch,
                     lPct, rPct, tPct, bPct,
-                    image: canvas.toDataURL('image/png')
+                    image: canvas.toDataURL('image/png'),
+                    // Ham basınç karesi (48x48, ekran yönünde) — görüntü ileride yeniden çizilebilsin diye
+                    rawGrid: btoa(String.fromCharCode.apply(null, Uint8Array.from(grid, v => Math.min(255, Math.round(v))))),
+                    mapVersion: 2
                 };
             }
         })();
@@ -2660,6 +2808,8 @@
                 return;
             }
 
+            const noteEl = document.getElementById('staticFootExpertNote');
+            lastFootData.expertNote = noteEl ? noteEl.value.trim() : '';
             let newRecord = {
                 id: Date.now(),
                 date: new Date().toISOString(),
@@ -2677,6 +2827,7 @@
                     alert("Sunucu hatası (StaticFoot): " + res.status + " - " + errText);
                     return;
                 }
+                try { const saved = await res.json(); if (saved && saved.id) newRecord._rowId = saved.id; } catch(_) {}
                 // Hemen local cache'e ekle — proxy GET önbelleğini beklemeden görünsün
                 if(!Array.isArray(window.cachedStaticFootHistory)) window.cachedStaticFootHistory = [];
                 window.cachedStaticFootHistory.unshift(newRecord);
@@ -2696,6 +2847,10 @@
 
             alert("Analiz başarıyla kaydedildi!");
             await refreshStaticFootHistoryDropdown();
+            // Kaydedilen analizin sunucu kayıt numarası: sonradan not güncellemesi için
+            const savedRec = (window.cachedStaticFootHistory || []).find(r => r && r.id == newRecord.id);
+            window._staticFootRowId = (savedRec && savedRec._rowId) || newRecord._rowId || null;
+            window.setStaticFootNoteState('saved');
             
             document.getElementById('btnSaveFootAnalysis').classList.add('hidden');
             document.getElementById('btnDownloadFootPdf').classList.remove('hidden');
@@ -2727,11 +2882,14 @@
                 if(res && res.ok) {
                     const data = await res.json();
                     window.cachedStaticFootHistory = (Array.isArray(data) ? data : []).map(d => {
+                        let sd;
                         try {
-                            return (typeof d.session_data === 'string') ? JSON.parse(d.session_data) : d.session_data;
+                            sd = (typeof d.session_data === 'string') ? JSON.parse(d.session_data) : d.session_data;
                         } catch(err) {
-                            return d.session_data;
+                            sd = d.session_data;
                         }
+                        if (sd && typeof sd === 'object') sd._rowId = d.id; // sunucu kayıt numarası (not güncellemesi için)
+                        return sd;
                     }).filter(Boolean);
                 }
             } catch(e) {
@@ -2812,6 +2970,10 @@
             if (patientBanner) patientBanner.classList.add('hidden');
 
             lastFootData = {};
+            window._staticFootRowId = null;
+            const noteEl = document.getElementById('staticFootExpertNote');
+            if (noteEl) { noteEl.value = ''; noteEl.readOnly = false; }
+            if (window.setStaticFootNoteState) window.setStaticFootNoteState('live');
         };
 
         function loadStaticFootHistory(recordId) {
@@ -2865,8 +3027,65 @@
                 };
                 img.src = d.image;
                 lastFootData = d;
+
+                // Uzman notu: süper admin sipariş önizlemesinde salt okunur
+                window._staticFootRowId = record._rowId || null;
+                const noteEl = document.getElementById('staticFootExpertNote');
+                if (noteEl) {
+                    noteEl.value = d.expertNote || '';
+                    noteEl.readOnly = (recordId === 'admin_preview');
+                }
+                if (window.setStaticFootNoteState) window.setStaticFootNoteState(recordId === 'admin_preview' ? 'readonly' : 'saved');
             }
         }
+
+        // Not kutusunun durum yazısı ve "Notu Kaydet" butonu
+        window.setStaticFootNoteState = function(state) {
+            const _t = (window.translateText || (s => s));
+            const st = document.getElementById('staticFootNoteStatus');
+            const btn = document.getElementById('btnSaveStaticFootNote');
+            const texts = {
+                live: ['Analizle birlikte kaydedilecek', 'text-slate-400'],
+                saved: ['Kaydedildi', 'text-emerald-600'],
+                dirty: ['Kaydedilmedi', 'text-amber-600'],
+                saving: ['Kaydediliyor...', 'text-slate-500'],
+                error: ['Kaydedilemedi', 'text-red-600'],
+                readonly: ['Salt okunur', 'text-slate-400']
+            };
+            const t = texts[state] || texts.live;
+            if (st) { st.innerText = _t(t[0]); st.className = 'text-[11px] font-bold ' + t[1]; }
+            if (btn) btn.classList.toggle('hidden', !(state === 'dirty' || state === 'error'));
+        };
+
+        window.onStaticFootNoteInput = function() {
+            // Kayıtlı bir analizde not değişince "Notu Kaydet" çıkar; canlı analizde "Kaydet" ile birlikte gider
+            window.setStaticFootNoteState(window._staticFootRowId ? 'dirty' : 'live');
+        };
+
+        window.saveStaticFootNote = async function() {
+            const noteEl = document.getElementById('staticFootExpertNote');
+            const rowId = window._staticFootRowId;
+            if (!noteEl || !rowId) return;
+            const note = noteEl.value.trim();
+            window.setStaticFootNoteState('saving');
+            try {
+                const res = await authFetch(`/api/static-foot/${rowId}/note`, {
+                    method: 'PUT',
+                    body: JSON.stringify({ note }),
+                    headers: { 'Content-Type': 'application/json' }
+                });
+                if (!res.ok) throw new Error(res.status + ' ' + (await res.text()));
+                const rec = (window.cachedStaticFootHistory || []).find(r => r && r._rowId == rowId);
+                if (rec && rec.data) rec.data.expertNote = note;
+                if (lastFootData) lastFootData.expertNote = note;
+                window.setStaticFootNoteState('saved');
+                if (typeof showToast === 'function') showToast((window.translateText || (s => s))('Uzman notu kaydedildi.'));
+            } catch (e) {
+                console.error('[CIBODY] Not kaydedilemedi:', e);
+                window.setStaticFootNoteState('error');
+            }
+        };
+        window.setStaticFootNoteState('live');
 
         function downloadStaticFootPdf() {
             if (!window.hasReportPatient()) {
@@ -2971,6 +3190,26 @@
                 bioRef.style.display = 'block';
             }
 
+            // Uzman notu: PDF'te panellerin altında okunaklı kutu olarak (textarea yerine düz metin)
+            let pdfNoteBlock = null;
+            const noteSrc = document.getElementById('staticFootExpertNote');
+            const noteText = noteSrc ? noteSrc.value.trim() : '';
+            if (noteText) {
+                const _tn = (window.translateText || (s => s));
+                pdfNoteBlock = document.createElement('div');
+                pdfNoteBlock.className = 'avoid-break';
+                pdfNoteBlock.style.cssText = 'width:100%;box-sizing:border-box;border:2px solid #fcd34d;background:#fffbeb;border-radius:12px;padding:10px 12px;';
+                const h = document.createElement('div');
+                h.style.cssText = 'font-size:11px;font-weight:900;color:#0f172a;text-transform:uppercase;letter-spacing:0.05em;margin-bottom:6px;';
+                h.textContent = _tn('Uzman Notu (Ortez / Tabanlık)');
+                const b = document.createElement('div');
+                b.style.cssText = 'font-size:12px;color:#1e293b;line-height:1.5;white-space:pre-wrap;word-break:break-word;';
+                b.textContent = noteText;
+                pdfNoteBlock.appendChild(h);
+                pdfNoteBlock.appendChild(b);
+                element.appendChild(pdfNoteBlock);
+            }
+
             // PDF üretilmeden önce tüm data-i18n ve metinleri aktif dile göre anında güncelle
             if (window.applyTranslations) {
                 window.applyTranslations(element);
@@ -3005,6 +3244,7 @@
             const instance = html2pdf().set(opt).from(element);
 
             const cleanup = () => {
+                if (pdfNoteBlock && pdfNoteBlock.parentNode) pdfNoteBlock.parentNode.removeChild(pdfNoteBlock);
                 element.style.display = prevElementDisplay;
                 element.style.flexDirection = prevElementFlexDir;
                 element.style.alignItems = prevElementAlign;
@@ -3610,9 +3850,9 @@
 
     <script src="https://cdn.jsdelivr.net/npm/marked@15.0.12/marked.min.js" integrity="sha384-948ahk4ZmxYVYOc+rxN1H2gM1EJ2Duhp7uHtZ4WSLkV4Vtx5MUqnV+l7u9B+jFv+" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
     <script src="https://cdn.jsdelivr.net/npm/dompurify@3.5.0/dist/purify.min.js" integrity="sha384-DOUwTXbuiiQxlONuue5N42674XXDfjIJ/LTPtJMZ2ZV1Ir4NRQ3OnM/yM505YQAc" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
-    <script src="auth.js?v=19.6"></script>
+    <script src="auth.js?v=19.7"></script>
     <script src="safe.js?v=1.0"></script>
-    <script src="app.js?v=27.2"></script>
+    <script src="app.js?v=27.3"></script>
 
     
     <!-- ─── Profil Düzenleme Modal ─── -->
@@ -4491,7 +4731,7 @@
     <script src="foot_simulation.js?v=8.0"></script>
 
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.6.2/dist/chart.umd.min.js" integrity="sha384-wFIO1nJgUOP2XDesMi2Xqyej8+jLnzOfBrJbdvz7Pp+UI88xOiL08fKFupi2KqR0" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
-<script src="gait.js?v=20.5"></script>
+<script src="gait.js?v=20.6"></script>
 <script src="gait_analysis.js?v=20.3"></script>
 <script src="gait_player.js?v=20.7"></script>
     <script src="balance.js?v=23.0"></script>

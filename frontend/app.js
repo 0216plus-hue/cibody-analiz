@@ -92,6 +92,10 @@ function showDashboard(clearActive = false) {
                 return;
             }
         }
+        if(user && user.role === 'orthotist') {
+            showAdminOrders();
+            return;
+        }
 
         if (clearActive) {
             sessionStorage.removeItem('cibody_active_patient_id');
@@ -4344,7 +4348,7 @@ function downloadAiFootPdf() {
 
 function showTherapistOrders() {
     const user = getUser();
-    if(user && user.role === 'superadmin') {
+    if(user && (user.role === 'superadmin' || user.role === 'orthotist')) {
         showAdminOrders();
         return;
     }
@@ -4391,6 +4395,24 @@ function showAdminOrders() {
     document.getElementById('adminOrdersView').classList.remove('hidden');
     const npBtn = document.getElementById('navNewPatientBtn');
     if(npBtn) npBtn.classList.add('hidden');
+
+    const user = getUser();
+    const isOrth = !!(user && user.role === 'orthotist');
+    const _t = (window.translateText || (s => s));
+    const title = document.getElementById('adminOrdersTitle');
+    if (title) title.textContent = isOrth ? _t('Tabanlık Siparişlerim') : _t('Süper Admin Sipariş Paneli');
+    const backBtn = document.getElementById('adminOrdersBackBtn');
+    if (backBtn) backBtn.classList.toggle('hidden', isOrth);
+    const orthCol = document.getElementById('adminOrdersOrthCol');
+    if (orthCol) orthCol.classList.toggle('hidden', isOrth);
+    if (isOrth) {
+        const navBack = document.getElementById('navBackBtn');
+        if (navBack) navBack.classList.add('hidden');
+        const navP = document.getElementById('navPatientName');
+        if (navP) navP.classList.add('hidden');
+        const navUserName = document.getElementById('navUserName');
+        if (navUserName && user.name) navUserName.textContent = user.name;
+    }
     fetchAdminOrders();
 }
 
@@ -4430,8 +4452,14 @@ async function fetchAdminOrders() {
         tbody.innerHTML = '';
         window._adminOrdersData = {};
         const _t = (window.translateText || (s => s));
+        const _u = getUser();
+        const showOrth = !(_u && _u.role === 'orthotist'); // uzman kendi adını sütunda görmesin
+        if(!res.ok || !Array.isArray(data)) {
+            tbody.innerHTML = `<tr><td colspan="7" class="text-center py-4 text-red-500">${_t('Siparişler yüklenemedi.')}</td></tr>`;
+            return;
+        }
         if(data.length === 0) {
-            tbody.innerHTML = `<tr><td colspan="6" class="text-center py-4 text-slate-500">${_t('Sipariş bulunamadı.')}</td></tr>`;
+            tbody.innerHTML = `<tr><td colspan="7" class="text-center py-4 text-slate-500">${_t('Sipariş bulunamadı.')}</td></tr>`;
             return;
         }
         data.forEach(o => {
@@ -4454,6 +4482,9 @@ async function fetchAdminOrders() {
             tr.innerHTML = `
                 <td class="py-3 px-4 text-sm font-medium text-slate-700">#${o.id}</td>
                 <td class="py-3 px-4 text-sm text-slate-600">${escapeHtml(o.therapist_name)}</td>
+                ${showOrth ? `<td class="py-3 px-4 text-sm">${o.orthotist_name
+                    ? `<span class="px-2 py-1 rounded-lg bg-amber-50 text-amber-700 text-xs font-bold">${escapeHtml(o.orthotist_name)}</span>`
+                    : `<span class="text-xs text-slate-400">${_t('Atanmadı')}</span>`}</td>` : ''}
                 <td class="py-3 px-4 text-sm font-bold text-slate-800">${escapeHtml(o.patient_name)}</td>
                 <td class="py-3 px-4 text-sm text-slate-500">${dateStr}</td>
                 <td class="py-3 px-4">
@@ -4766,7 +4797,10 @@ async function submitInsoleOrder() {
         });
         
         if(res.ok) {
-            showToast("Kişiye özel tabanlık siparişi başarıyla oluşturuldu.");
+            const out = await res.json().catch(() => ({}));
+            showToast(out && out.orthotist_name
+                ? "Tabanlık siparişi oluşturuldu ve " + out.orthotist_name + " uzmanına iletildi."
+                : "Kişiye özel tabanlık siparişi başarıyla oluşturuldu.");
             fetchPatientInsoleOrders();
         } else {
             const errText = await res.text();

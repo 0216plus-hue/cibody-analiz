@@ -81,8 +81,24 @@ load_dotenv()
 # ────────────────────────────────
 app = FastAPI(title="CIBODY AI API v2.1")
 
+def _migrate_orthotist_columns():
+    """Ortez-protez uzmanı sütunlarını ekler. users tablosuna yapılan her sorgu bu sütunu
+    okuduğundan, diğer başlangıç adımlarından ÖNCE ve ayrı bağlantıyla çalışmalıdır."""
+    from sqlalchemy import text as _text, inspect as _inspect
+    insp = _inspect(engine)
+    for tbl in ("users", "insole_orders"):
+        try:
+            cols = [c["name"] for c in insp.get_columns(tbl)]
+            if "orthotist_id" not in cols:
+                with engine.begin() as conn:
+                    conn.execute(_text(f"ALTER TABLE {tbl} ADD COLUMN orthotist_id INTEGER"))
+                log.warning("Veritabanı geçişi: %s.orthotist_id eklendi", tbl)
+        except Exception as e:
+            log.error("Veritabanı geçişi başarısız (%s.orthotist_id): %s", tbl, e)
+
 @app.on_event("startup")
 def startup_event():
+    _migrate_orthotist_columns()
     try:
         db = SessionLocal()
         if db.query(models.User).count() == 0:
@@ -339,7 +355,19 @@ def create_token(data: dict, expires_delta: timedelta = None):
     to_encode.update({"exp": expire})
     return jwt.encode(to_encode, SECRET_KEY, algorithm=ALGORITHM)
 
-def get_current_user(token: str = Depends(oauth2_scheme), db: Session = Depends(get_db)):
+# Ortez-protez uzmanı yalnızca kendi siparişlerini görür ve durumlarını günceller; hasta ve analiz uçlarına erişemez
+_ORTHOTIST_ORDER_STATUS_RE = _re.compile(r"^/api/admin/orders/\d+/status/?$")
+
+def _orthotist_path_allowed(method: str, path: str) -> bool:
+    if path.startswith("/api/auth/") or path.rstrip("/") == "/api/me":
+        return True
+    if method == "GET" and path.rstrip("/") == "/api/admin/orders":
+        return True
+    if method == "PUT" and _ORTHOTIST_ORDER_STATUS_RE.match(path):
+        return True
+    return False
+
+def get_current_user(request: Request, token: str = Depends(oauth2_scheme), db: Session = Depends(get_db)):
     if not token:
         raise HTTPException(status_code=401, detail="Giriş yapmanız gerekiyor")
     try:
@@ -352,6 +380,8 @@ def get_current_user(token: str = Depends(oauth2_scheme), db: Session = Depends(
     user = db.query(models.User).filter(models.User.id == int(user_id)).first()
     if not user or not user.is_active:
         raise HTTPException(status_code=401, detail="Kullanıcı bulunamadı")
+    if user.role == "orthotist" and not _orthotist_path_allowed(request.method, request.url.path):
+        raise HTTPException(status_code=403, detail="Bu işlem için yetkiniz yok")
     return user
 
 def require_superadmin(current_user: models.User = Depends(get_current_user)):
@@ -413,6 +443,8 @@ class UserCreate(BaseModel):
     email: str
     password: str
     monthly_limit: int = 100
+    role: str = "therapist"              # "therapist" (fizyoterapist) veya "orthotist" (ortez-protez uzmanı)
+    orthotist_id: Optional[int] = None   # fizyoterapistin siparişlerini ileteceği uzman
 
 class UserUpdate(BaseModel):
     name: Optional[str] = None
@@ -420,6 +452,7 @@ class UserUpdate(BaseModel):
     password: Optional[str] = None
     monthly_limit: Optional[int] = None
     is_active: Optional[bool] = None
+    orthotist_id: Optional[int] = None   # gönderilir ve null ise atama kaldırılır
 
 class NoteUpdate(BaseModel):
     notes: str
@@ -500,13 +533,38 @@ def admin_create_user(req: UserCreate, db: Session = Depends(get_db),
         raise HTTPException(status_code=400, detail="Şifre en az 8 karakter olmalıdır.")
     if db.query(models.User).filter(models.User.email == req.email.strip()).first():
         raise HTTPException(status_code=400, detail="Bu e-posta zaten kayıtlı")
+    if req.role not in ("therapist", "orthotist"):
+        raise HTTPException(status_code=400, detail="Geçersiz rol")
+    orthotist_id = None
+    if req.role == "therapist" and req.orthotist_id:
+        orthotist_id = _get_orthotist_or_400(db, req.orthotist_id).id
     user = models.User(
         name=req.name, email=req.email.strip(),
         hashed_password=hash_password(req.password.strip()),
-        role="therapist", monthly_limit=req.monthly_limit
+        role=req.role, monthly_limit=req.monthly_limit if req.role == "therapist" else 0,
+        orthotist_id=orthotist_id
     )
     db.add(user); db.commit(); db.refresh(user)
     return {"status": "success", "user_id": user.id}
+
+def _get_orthotist_or_400(db: Session, orthotist_id: int) -> models.User:
+    o = db.query(models.User).filter(models.User.id == orthotist_id, models.User.role == "orthotist").first()
+    if not o:
+        raise HTTPException(status_code=400, detail="Seçilen ortez-protez uzmanı bulunamadı")
+    return o
+
+@app.get("/api/admin/orthotists")
+def admin_list_orthotists(db: Session = Depends(get_db), _: models.User = Depends(require_superadmin)):
+    users = db.query(models.User).filter(models.User.role == "orthotist").order_by(models.User.name).all()
+    result = []
+    for u in users:
+        result.append({
+            "id": u.id, "name": u.name, "email": u.email, "is_active": u.is_active,
+            "created_at": u.created_at.isoformat() if u.created_at else None,
+            "therapist_count": db.query(models.User).filter(models.User.role == "therapist", models.User.orthotist_id == u.id).count(),
+            "pending_orders": db.query(models.InsoleOrder).filter(models.InsoleOrder.orthotist_id == u.id, models.InsoleOrder.status == "Bekliyor").count(),
+        })
+    return result
 
 @app.get("/api/admin/users")
 def admin_list_users(db: Session = Depends(get_db),
@@ -523,12 +581,15 @@ def admin_list_users(db: Session = Depends(get_db),
             .filter(models.Patient.user_id == u.id)
             .filter(models.PostureAnalysis.created_at >= month_start)
             .count())
+        orth = db.query(models.User).filter(models.User.id == u.orthotist_id).first() if u.orthotist_id else None
         result.append({
             "id": u.id, "name": u.name, "email": u.email,
             "is_active": u.is_active, "monthly_limit": u.monthly_limit,
             "created_at": u.created_at.isoformat(),
             "patient_count": patient_count,
-            "monthly_analyses": monthly_analyses
+            "monthly_analyses": monthly_analyses,
+            "orthotist_id": u.orthotist_id,
+            "orthotist_name": orth.name if orth else None
         })
     return result
 
@@ -564,7 +625,7 @@ def admin_update_user(user_id: int, req: UserUpdate, db: Session = Depends(get_d
     if not user:
         raise HTTPException(status_code=404, detail="Kullanıcı bulunamadı")
     if req.name is not None: user.name = req.name
-    if req.email.strip() is not None: user.email = req.email.strip()
+    if req.email is not None and req.email.strip(): user.email = req.email.strip()
     if req.password is not None:
         pwd_str = req.password.strip()
         if len(pwd_str) < 8:
@@ -572,6 +633,17 @@ def admin_update_user(user_id: int, req: UserUpdate, db: Session = Depends(get_d
         user.hashed_password = hash_password(pwd_str)
     if req.monthly_limit is not None: user.monthly_limit = req.monthly_limit
     if req.is_active is not None: user.is_active = req.is_active
+    if "orthotist_id" in req.model_fields_set and user.role == "therapist":
+        if req.orthotist_id:
+            user.orthotist_id = _get_orthotist_or_400(db, req.orthotist_id).id
+            # Uzmanı henüz olmayan bekleyen siparişler yeni atanan uzmana düşer
+            (db.query(models.InsoleOrder)
+               .filter(models.InsoleOrder.therapist_id == user.id,
+                       models.InsoleOrder.orthotist_id.is_(None),
+                       models.InsoleOrder.status == "Bekliyor")
+               .update({models.InsoleOrder.orthotist_id: user.orthotist_id}, synchronize_session=False))
+        else:
+            user.orthotist_id = None
     db.commit()
     return {"status": "success"}
 
@@ -581,6 +653,9 @@ def admin_delete_user(user_id: int, db: Session = Depends(get_db),
     user = db.query(models.User).filter(models.User.id == user_id).first()
     if not user:
         raise HTTPException(status_code=404, detail="Kullanıcı bulunamadı")
+    if user.role == "orthotist":
+        db.query(models.User).filter(models.User.orthotist_id == user.id).update({models.User.orthotist_id: None}, synchronize_session=False)
+        db.query(models.InsoleOrder).filter(models.InsoleOrder.orthotist_id == user.id).update({models.InsoleOrder.orthotist_id: None}, synchronize_session=False)
     db.delete(user); db.commit()
     return {"status": "success"}
 
@@ -2508,6 +2583,8 @@ class InsoleOrderCreate(BaseModel):
 class InsoleOrderStatusUpdate(BaseModel):
     status: str
 
+ORDER_STATUSES = ("Bekliyor", "Tabanlık Baskısı Yapıldı", "Kargolandı", "Tamamlandı", "İptal")
+
 @app.post("/api/orders")
 def create_insole_order(req: InsoleOrderCreate, db: Session = Depends(get_db), current_user: models.User = Depends(get_current_user)):
     _verify_patient_access(req.patient_id, current_user, db)
@@ -2515,6 +2592,7 @@ def create_insole_order(req: InsoleOrderCreate, db: Session = Depends(get_db), c
     new_order = models.InsoleOrder(
         patient_id=req.patient_id,
         therapist_id=current_user.id,
+        orthotist_id=current_user.orthotist_id,
         static_data=req.static_data,
         gait_data=req.gait_data,
         balance_data=req.balance_data,
@@ -2524,7 +2602,8 @@ def create_insole_order(req: InsoleOrderCreate, db: Session = Depends(get_db), c
     db.add(new_order)
     db.commit()
     db.refresh(new_order)
-    return {"status": "success", "order_id": new_order.id}
+    return {"status": "success", "order_id": new_order.id,
+            "orthotist_name": new_order.orthotist.name if new_order.orthotist else None}
 
 @app.get("/api/orders/therapist")
 def get_therapist_orders(db: Session = Depends(get_db), current_user: models.User = Depends(get_current_user)):
@@ -2556,10 +2635,13 @@ def get_patient_orders(patient_id: int, db: Session = Depends(get_db), current_u
 
 @app.get("/api/admin/orders")
 def get_all_orders_admin(db: Session = Depends(get_db), current_user: models.User = Depends(get_current_user)):
-    if current_user.role != "superadmin":
+    if current_user.role not in ("superadmin", "orthotist"):
         raise HTTPException(status_code=403, detail="Yetkiniz yok")
-    
-    orders = db.query(models.InsoleOrder).order_by(models.InsoleOrder.created_at.desc()).all()
+
+    q = db.query(models.InsoleOrder)
+    if current_user.role == "orthotist":
+        q = q.filter(models.InsoleOrder.orthotist_id == current_user.id)
+    orders = q.order_by(models.InsoleOrder.created_at.desc()).all()
     res = []
     for o in orders:
         res.append({
@@ -2572,6 +2654,7 @@ def get_all_orders_admin(db: Session = Depends(get_db), current_user: models.Use
             "patient_shoe_size": o.patient.shoe_size if o.patient else None,
             "patient_gender": o.patient.gender if o.patient else None,
             "therapist_name": o.therapist.name if o.therapist else "-",
+            "orthotist_name": o.orthotist.name if o.orthotist else None,
             "status": o.status,
             "created_at": o.created_at.isoformat(),
             "updated_at": o.updated_at.isoformat(),
@@ -2584,13 +2667,15 @@ def get_all_orders_admin(db: Session = Depends(get_db), current_user: models.Use
 
 @app.put("/api/admin/orders/{order_id}/status")
 def update_order_status(order_id: int, req: InsoleOrderStatusUpdate, db: Session = Depends(get_db), current_user: models.User = Depends(get_current_user)):
-    if current_user.role != "superadmin":
+    if current_user.role not in ("superadmin", "orthotist"):
         raise HTTPException(status_code=403, detail="Yetkiniz yok")
-        
+    if req.status not in ORDER_STATUSES:
+        raise HTTPException(status_code=400, detail="Geçersiz sipariş durumu")
+
     order = db.query(models.InsoleOrder).filter(models.InsoleOrder.id == order_id).first()
-    if not order:
+    if not order or (current_user.role == "orthotist" and order.orthotist_id != current_user.id):
         raise HTTPException(status_code=404, detail="Sipariş bulunamadı")
-        
+
     order.status = req.status
     db.commit()
     return {"status": "success"}
@@ -2605,7 +2690,31 @@ def save_static_foot(patient_id: int, request: SessionDataCreate, db: Session = 
     record = models.StaticFootSession(patient_id=patient_id, session_data=request.session_data)
     db.add(record)
     db.commit()
-    return {"status": "success"}
+    return {"status": "success", "id": record.id}
+
+class StaticFootNoteUpdate(BaseModel):
+    note: str = ""
+
+@app.put("/api/static-foot/{session_id}/note")
+def update_static_foot_note(session_id: int, req: StaticFootNoteUpdate, db: Session = Depends(get_db), current_user: models.User = Depends(get_current_user)):
+    """Kayıtlı statik ayak analizine uzmanın ortez/tabanlık notunu yazar (session_data.data.expertNote)."""
+    import json
+    record = db.query(models.StaticFootSession).filter(models.StaticFootSession.id == session_id).first()
+    if not record:
+        raise HTTPException(status_code=404, detail="Analiz bulunamadı")
+    _verify_patient_access(record.patient_id, current_user, db)
+    note = (req.note or "").strip()
+    if len(note) > 3000:
+        raise HTTPException(status_code=400, detail="Not en fazla 3000 karakter olabilir")
+    data = _safe_session_json(record.session_data)
+    if not isinstance(data, dict):
+        raise HTTPException(status_code=400, detail="Analiz verisi okunamadı")
+    if not isinstance(data.get("data"), dict):
+        data["data"] = {}
+    data["data"]["expertNote"] = note
+    record.session_data = json.dumps(data, ensure_ascii=False)
+    db.commit()
+    return {"status": "success", "note": note}
 
 def _safe_session_json(val):
     if not val:

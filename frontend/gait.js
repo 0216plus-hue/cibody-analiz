@@ -55,6 +55,15 @@ function startGaitAnalysis() {
     gaitWs.onmessage = (event) => {
         if (!isGaitRecording) return;
         let data = new Uint8Array(event.data);
+
+        // Köprü tam kare gönderiyorsa (Metisens: her mesaj = 48x48 hizalı kare) kareyi olduğu gibi kullan.
+        // Aşağıdaki "en yoğun pencere" hizalaması yürürken basınçla birlikte kayıyor ve iki kareyi birleştirip
+        // ayağı sağa sola kaydırıyordu. O hizalama yalnızca kare sınırı olmayan parça akış (Bever) için gerekli.
+        if (data.length === 2304) {
+            processGaitFrame(data);
+            return;
+        }
+
         for (let i = 0; i < data.length; i++) {
             gaitBuffer[gaitWriteIdx % gaitBuffer.length] = data[i];
             gaitWriteIdx++;
