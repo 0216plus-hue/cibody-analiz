@@ -4504,6 +4504,7 @@ async function fetchAdminOrders() {
                         ${o.static_data  ? `<button onclick="openOrderReport(${o.id},'static')"  class="text-xs bg-red-50 text-red-600 hover:bg-red-100 px-3 py-1.5 rounded-lg font-bold transition w-full">📊 ${_t('Statik Analiz')}</button>` : ''}
                         ${o.gait_data    ? `<button onclick="openOrderReport(${o.id},'gait')"    class="text-xs bg-emerald-50 text-emerald-600 hover:bg-emerald-100 px-3 py-1.5 rounded-lg font-bold transition w-full">🚶 ${_t('Yürüme Analizi')}</button>` : ''}
                         ${o.balance_data ? `<button onclick="openOrderReport(${o.id},'balance')" class="text-xs bg-indigo-50 text-indigo-600 hover:bg-indigo-100 px-3 py-1.5 rounded-lg font-bold transition w-full">⚖️ ${_t('Denge Testi')}</button>` : ''}
+                        <button onclick="deleteOrder(${o.id})" class="text-xs bg-white border border-rose-200 text-rose-600 hover:bg-rose-600 hover:text-white px-3 py-1.5 rounded-lg font-bold transition w-full mt-1"><i class="fa-solid fa-trash-can mr-1"></i>${_t('Siparişi Sil')}</button>
                     </div>
                 </td>
             `;
@@ -4519,6 +4520,27 @@ function getStatusStyle(status) {
     if(status === 'Tamamlandı') return 'bg-emerald-100 text-emerald-700';
     if(status === 'İptal') return 'bg-rose-100 text-rose-700';
     return 'bg-slate-100 text-slate-700';
+}
+
+async function deleteOrder(orderId) {
+    const _t = (window.translateText || (s => s));
+    const o = (window._adminOrdersData || {})[orderId];
+    const who = o && o.patient && o.patient.name ? ` (${o.patient.name})` : '';
+    if (!confirm(`#${orderId}${who} ${_t('numaralı sipariş kalıcı olarak silinecek. Bu işlem geri alınamaz. Devam edilsin mi?')}`)) return;
+    try {
+        const res = await authFetch(`/api/admin/orders/${orderId}`, { method: 'DELETE' });
+        if (!res.ok) {
+            let msg = _t('Sipariş silinemedi.');
+            try { const d = await res.json(); if (d && d.detail) msg = d.detail; } catch(e) {}
+            alert(msg);
+            return;
+        }
+        if (typeof showToast === 'function') showToast(_t('Sipariş silindi.'), 'success');
+        fetchAdminOrders();
+    } catch (err) {
+        console.error(err);
+        alert(_t('Sipariş silinemedi.'));
+    }
 }
 
 async function updateOrderStatus(orderId, newStatus) {

@@ -357,6 +357,7 @@ def create_token(data: dict, expires_delta: timedelta = None):
 
 # Ortez-protez uzmanı yalnızca kendi siparişlerini görür ve durumlarını günceller; hasta ve analiz uçlarına erişemez
 _ORTHOTIST_ORDER_STATUS_RE = _re.compile(r"^/api/admin/orders/\d+/status/?$")
+_ORTHOTIST_ORDER_RE = _re.compile(r"^/api/admin/orders/\d+/?$")
 
 def _orthotist_path_allowed(method: str, path: str) -> bool:
     if path.startswith("/api/auth/") or path.rstrip("/") == "/api/me":
@@ -364,6 +365,8 @@ def _orthotist_path_allowed(method: str, path: str) -> bool:
     if method == "GET" and path.rstrip("/") == "/api/admin/orders":
         return True
     if method == "PUT" and _ORTHOTIST_ORDER_STATUS_RE.match(path):
+        return True
+    if method == "DELETE" and _ORTHOTIST_ORDER_RE.match(path):
         return True
     return False
 
@@ -2677,6 +2680,20 @@ def update_order_status(order_id: int, req: InsoleOrderStatusUpdate, db: Session
         raise HTTPException(status_code=404, detail="Sipariş bulunamadı")
 
     order.status = req.status
+    db.commit()
+    return {"status": "success"}
+
+
+@app.delete("/api/admin/orders/{order_id}")
+def delete_order(order_id: int, db: Session = Depends(get_db), current_user: models.User = Depends(get_current_user)):
+    """Siparişi siler. Süper admin tüm siparişleri, ortez uzmanı yalnızca kendisine gelenleri silebilir.
+    Hastanın kendi analiz kayıtlarına dokunulmaz; yalnızca sipariş (ve içindeki analiz kopyası) silinir."""
+    if current_user.role not in ("superadmin", "orthotist"):
+        raise HTTPException(status_code=403, detail="Yetkiniz yok")
+    order = db.query(models.InsoleOrder).filter(models.InsoleOrder.id == order_id).first()
+    if not order or (current_user.role == "orthotist" and order.orthotist_id != current_user.id):
+        raise HTTPException(status_code=404, detail="Sipariş bulunamadı")
+    db.delete(order)
     db.commit()
     return {"status": "success"}
 
