@@ -4383,6 +4383,9 @@ window.reportFileSuffix = function() {
 
 function showAdminOrders() {
     window._orderPreviewPatient = null;
+    // Ortez uzmanı girişten doğrudan buraya gelir: giriş ekranı açık kalmasın
+    const lv = document.getElementById('loginView');
+    if (lv) lv.classList.add('hidden');
     const av =document.getElementById('adminView');
     if (av) av.classList.add('hidden');
     const appV = document.getElementById('appView');
